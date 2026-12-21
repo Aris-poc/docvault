@@ -1,6 +1,6 @@
 [project]
 name = "docvault"
-version = "0.3.1"
+version = "0.3.2"
 description = "DocVault - plateforme IA documentaire 100 % locale (édition poste, MVP lots 0 et 1)"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

@@ -28,6 +28,18 @@ def safe_stem(name: str) -> str:
 # ---------- Indexation ----------
 
 def ingest(db: Database, payload: dict, progress) -> dict:
+    """Analyse un document ; en cas d'échec, le document passe en « erreur » et peut être relancé."""
+    try:
+        return _ingest(db, payload, progress)
+    except Exception as e:
+        msg = str(e)
+        if isinstance(e, llm.LlmUnavailable):
+            msg = "Le moteur d'IA ne répondait pas pendant l'analyse. Relancez l'analyse (" + msg[:200] + ")."
+        db.run("UPDATE documents SET status='erreur', message=? WHERE id=?", (msg[:500], payload["doc_id"]))
+        raise
+
+
+def _ingest(db: Database, payload: dict, progress) -> dict:
     doc_id = payload["doc_id"]
     doc = db.one("SELECT * FROM documents WHERE id=?", (doc_id,))
     if not doc:

@@ -1,5 +1,12 @@
 # Historique des versions
 
+## 0.3.2 — 21 décembre 2026
+
+- Correction : si le moteur d'IA s'arrête ou ne répond pas pendant l'analyse d'un document, le document
+  ne reste plus bloqué en « indexation ». Il passe en « erreur » avec un message explicite
+  (« Relancez l'analyse ») et le bouton d'analyse permet de le relancer.
+- Nouveau test automatisé couvrant ce cas (36 tests).
+
 ## 0.3.1 — 21 décembre 2026
 
 - Documentation mise à jour : README réécrit comme page d'accueil du dépôt, nouveau guide utilisateur

@@ -86,7 +86,7 @@ docs/                    documentation
 
 ```
 uv sync                      # dépendances, dont celles de test
-uv run pytest                # 35 tests
+uv run pytest                # 36 tests
 cd frontend && npm install && npm run dev    # interface en développement (Node.js requis seulement ici)
 ```
 

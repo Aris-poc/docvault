@@ -266,3 +266,27 @@ def test_scanned_pdf_is_analysed_with_ocr(client, tmp_path):
     assert "OCR" in st["message"] and st["text_pages"] == 2
     t = client.app.state.db.one("SELECT text FROM pages WHERE doc_id=? AND page_no=2", (doc["id"],))["text"]
     assert "48 500" in t
+
+
+def test_failed_analysis_can_be_restarted(client, tmp_path):
+    from docvault import llm as L
+    saved = L.embed
+
+    def down(*a, **k):
+        raise L.LlmUnavailable("Serveur d'embeddings injoignable")
+    L.embed = down
+    import docvault.retrieval as R
+    try:
+        doc = upload(client, make_pdf(tmp_path / "panne.pdf"), analyze=True)
+        end = time.time() + 30
+        while (d := client.get(f"/api/documents/{doc['id']}").json())["status"] != "erreur":
+            assert time.time() < end, d
+            time.sleep(0.2)
+        assert "Relancez l'analyse" in d["message"]
+    finally:
+        L.embed = saved
+    assert client.post(f"/api/documents/{doc['id']}/analyze").status_code == 200
+    end = time.time() + 30
+    while client.get(f"/api/documents/{doc['id']}").json()["status"] != "pret":
+        assert time.time() < end
+        time.sleep(0.2)

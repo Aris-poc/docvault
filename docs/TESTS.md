@@ -1,13 +1,13 @@
 # Plan de tests et résultats (version 0.3)
 
-## 1. Tests automatiques — `uv run pytest` (35 tests)
+## 1. Tests automatiques — `uv run pytest` (36 tests)
 
 | Fichier | Ce qui est vérifié |
 |---|---|
 | `tests/test_pdf_ops.py` | Syntaxe des pages (« 1-3, 5, 8- »), fusion, extraction, suppression, réorganisation, rotation, division en ZIP, refus d'un faux PDF, rendu PNG, extraction de texte |
 | `tests/test_rag.py` | Passages limités à une page avec section ; retrait des pages inventées ; citations en plage et formes variées (`[p. 2, p. 3]`, `(p. 4)`) ; réponse « absente » ; détection d'injection ; balises non falsifiables ; **correction d'une page erronée d'après les chiffres ou les mots** ; **signalement d'un montant calculé absent du document** ; retrait d'une interprétation non demandée |
 | `tests/test_tools.py` | Compression (photo : poids divisé par plus de 2, texte intact) ; mot de passe, mauvais mot de passe refusé, déverrouillage, restrictions ; métadonnées écrites puis effacées ; filigrane sur les pages choisies ; signature visuelle visible ; **signature électronique validée cryptographiquement** ; éditeur : position exacte des éléments, **y compris sur une page pivotée**, texte accentué et « € », 4 types d'annotations, numéros de page, en-tête, recadrage ; **OCR** d'un scan ; Word et HTML → PDF ; images ↔ PDF ; PDF → Excel (nombres convertis), CSV, Word (titres, tableau), PowerPoint (notes), texte ; extraction d'images |
-| `tests/test_api.py` | Accès refusé sans lien (401), lien invalide, autre nom de domaine, autre origine (403) ; import, doublon, fichier invalide ; indexation et fiche automatiques ; question en flux SSE avec citation contrôlée ; suppression en cascade (passages et index plein texte compris) ; outils via la file de tâches ; **aucun mot de passe en base ni dans l'historique** ; import puis déverrouillage d'un PDF protégé ; conversion par dépôt de fichiers ; refus d'un format interdit ; éditeur via l'API ; **analyse IA d'un PDF scanné grâce à l'OCR** ; **réponse vide du modèle traitée comme une erreur** |
+| `tests/test_api.py` | Accès refusé sans lien (401), lien invalide, autre nom de domaine, autre origine (403) ; import, doublon, fichier invalide ; indexation et fiche automatiques ; question en flux SSE avec citation contrôlée ; suppression en cascade (passages et index plein texte compris) ; outils via la file de tâches ; **aucun mot de passe en base ni dans l'historique** ; import puis déverrouillage d'un PDF protégé ; conversion par dépôt de fichiers ; refus d'un format interdit ; éditeur via l'API ; **analyse IA d'un PDF scanné grâce à l'OCR** ; **réponse vide du modèle traitée comme une erreur** ; **analyse relançable après une panne du moteur d'IA** |
 
 L'API est testée avec un moteur d'IA simulé (déterministe, rapide). Les tests OCR et LibreOffice sont ignorés
 si ces composants ne sont pas présents (variable `DOCVAULT_OCR_DIR` pour indiquer les modèles OCR).
