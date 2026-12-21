@@ -1,0 +1,57 @@
+{
+  "_commentaire": "Modèles téléchargés par setup selon le profil. Tous sous licence Apache 2.0 ou MIT. Tailles en Go.",
+  "embeddings": {
+    "nom": "bge-m3 (BAAI) Q8_0",
+    "repo": "gpustack/bge-m3-GGUF",
+    "fichier": "bge-m3-Q8_0.gguf",
+    "taille_go": 0.63,
+    "licence": "MIT"
+  },
+  "profils": {
+    "leger": {
+      "description": "GPU de 6 Go ou moins, ou sans GPU",
+      "nom": "Ministral 3 3B Instruct (Q4_K_M)",
+      "repo": "mistralai/Ministral-3-3B-Instruct-2512-GGUF",
+      "fichier": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+      "taille_go": 2.15,
+      "licence": "Apache-2.0",
+      "contexte": 8192
+    },
+    "equilibre": {
+      "description": "GPU de 6 à 10 Go",
+      "nom": "Gemma 4 E4B Instruct (Q4_0)",
+      "repo": "ggml-org/gemma-4-E4B-it-GGUF",
+      "fichier": "gemma-4-E4B-it-Q4_0.gguf",
+      "taille_go": 4.59,
+      "licence": "Apache-2.0",
+      "contexte": 8192
+    },
+    "qualite": {
+      "description": "GPU de 10 Go ou plus",
+      "nom": "Ministral 3 8B Instruct (Q4_K_M)",
+      "repo": "mistralai/Ministral-3-8B-Instruct-2512-GGUF",
+      "fichier": "Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+      "taille_go": 5.2,
+      "licence": "Apache-2.0",
+      "contexte": 16384
+    }
+  },
+  "ocr": [
+    {
+      "nom": "OCR détection (db_mobilenet_v3_large)",
+      "repo": "Felix92/onnxtr-db-mobilenet-v3-large",
+      "fichier": "model.onnx",
+      "dossier": "onnxtr-db-mobilenet-v3-large",
+      "taille_go": 0.02,
+      "licence": "Apache-2.0"
+    },
+    {
+      "nom": "OCR reconnaissance (crnn_mobilenet_v3_large, français)",
+      "repo": "Felix92/onnxtr-crnn-mobilenet-v3-large",
+      "fichier": "model.onnx",
+      "dossier": "onnxtr-crnn-mobilenet-v3-large",
+      "taille_go": 0.02,
+      "licence": "Apache-2.0"
+    }
+  ]
+}

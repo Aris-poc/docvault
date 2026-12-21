@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- DocVault : un coffre-fort dont la porte porte un document -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#14325c"/>
+  <rect x="9" y="9" width="46" height="46" rx="8" fill="none" stroke="#3fb6a8" stroke-width="3"/>
+  <circle cx="32" cy="32" r="15" fill="#1d4378" stroke="#3fb6a8" stroke-width="3"/>
+  <path d="M25.5 23h9l5 5v13h-14z" fill="#ffffff"/>
+  <path d="M34.5 23v5h5" fill="none" stroke="#14325c" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M28.5 32.5h8M28.5 36.5h6" stroke="#14325c" stroke-width="2" stroke-linecap="round"/>
+  <rect x="11.5" y="20" width="3" height="7" rx="1.5" fill="#3fb6a8"/>
+  <rect x="11.5" y="37" width="3" height="7" rx="1.5" fill="#3fb6a8"/>
+</svg>

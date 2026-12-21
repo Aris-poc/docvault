@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand: #0f7a70;
+  --color-brand-dark: #0a5c54;
+  --color-brand-soft: #e2f3f0;
+  --color-ink: #13284a;
+  --color-muted: #5f6470;
+  --color-line: #e4e6eb;
+  --color-canvas: #f6f7f9;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-canvas); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+
+@utility btn { @apply inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
+@utility btn-ghost { @apply btn text-ink hover:bg-black/5; }
+@utility btn-outline { @apply btn border border-line bg-white hover:bg-canvas; }
+@utility card { @apply rounded-xl border border-line bg-white; }
+@utility input { @apply w-full rounded-lg border border-line bg-white px-3 py-2 text-[15px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/15; }
+@utility label { @apply mb-1 block text-sm font-semibold; }
+
+.prose-docvault { font-size: 15px; line-height: 1.6; }
+.prose-docvault p { margin: 0 0 .65em; }
+.prose-docvault ul, .prose-docvault ol { margin: 0 0 .65em; padding-left: 1.3em; }
+.prose-docvault ul { list-style: disc; }
+.prose-docvault ol { list-style: decimal; }
+.prose-docvault li { margin: .15em 0; }
+.prose-docvault strong { font-weight: 650; }
+.prose-docvault h1, .prose-docvault h2, .prose-docvault h3 { font-weight: 700; margin: .8em 0 .4em; font-size: 1.05em; }
+.prose-docvault table { border-collapse: collapse; margin: .5em 0; font-size: 14px; }
+.prose-docvault th, .prose-docvault td { border: 1px solid var(--color-line); padding: 4px 8px; text-align: left; }
+.prose-docvault code { background: #f0f1f4; border-radius: 4px; padding: 0 4px; font-size: .9em; }
+.prose-docvault > :last-child { margin-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

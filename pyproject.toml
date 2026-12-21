@@ -1,0 +1,39 @@
+[project]
+name = "docvault"
+version = "0.3.0"
+description = "DocVault - plateforme IA documentaire 100 % locale (édition poste, MVP lots 0 et 1)"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+    "pypdf>=5.0",
+    "pypdfium2>=4.30",
+    "numpy>=1.26",
+    "pillow>=10.0",
+    "pikepdf>=9.0",
+    "pdfplumber>=0.11",
+    "reportlab>=4.0",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "python-pptx>=1.0",
+    "pyhanko>=0.25",
+    "onnxtr[cpu]>=0.6",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend/docvault"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["backend"]
