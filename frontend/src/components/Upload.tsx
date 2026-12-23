@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileUp, Loader2 } from "lucide-react";
-import { upload, type UploadResult } from "../api";
+import { api, upload, type UploadResult } from "../api";
 
 type Props = {
   analyze: boolean;
@@ -9,7 +9,15 @@ type Props = {
   onDone: (results: UploadResult[]) => void;
 };
 
+let LIMITS = { mo: 400, pages: 4000 };
+
 export default function Upload({ analyze, multiple = true, compact = false, onDone }: Props) {
+  const [limits, setLimits] = useState(LIMITS);
+  useEffect(() => {
+    api.get<{ max_upload_mb: number; max_pages: number }>("/api/capabilities")
+      .then((c) => { LIMITS = { mo: c.max_upload_mb, pages: c.max_pages }; setLimits(LIMITS); })
+      .catch(() => undefined);
+  }, []);
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -59,7 +67,7 @@ export default function Upload({ analyze, multiple = true, compact = false, onDo
         <div className="font-semibold">
           {busy ? `Envoi… ${Math.round(progress * 100)} %` : multiple ? "Déposez vos PDF ici" : "Déposez un PDF ici"}
         </div>
-        {!busy && <div className="text-sm text-muted">ou cliquez pour parcourir · PDF jusqu'à 200 Mo</div>}
+        {!busy && <div className="text-sm text-muted">ou cliquez pour parcourir · PDF jusqu'à {limits.mo} Mo et {limits.pages.toLocaleString("fr-FR")} pages</div>}
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple={multiple} hidden onChange={(e) => send(e.target.files)} />
       </div>
       {errors.length > 0 && (

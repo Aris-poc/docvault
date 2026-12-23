@@ -23,11 +23,17 @@ export default function StatusPage() {
     ok ? <CheckCircle2 className="size-5 text-emerald-600" aria-label="opérationnel" /> : <XCircle className="size-5 text-red-600" aria-label="indisponible" />;
 
   const rows: [string, React.ReactNode][] = [
-    ["Modèle de langage", <span className="flex items-center gap-2"><Ok ok={s.llm.ok} /> {s.llm.modele || "–"}</span>],
+    ["Modèle de langage", <span className="flex flex-wrap items-center gap-2"><Ok ok={s.llm.ok} /> {s.llm.modele || "–"}
+      {s.llm.fournisseur && <span className="font-normal text-muted">· {s.llm.fournisseur}</span>}
+      <a href="#/modeles" className="font-normal text-brand hover:underline">Changer</a></span>],
     ["Recherche sémantique (bge-m3)", <span className="flex items-center gap-2"><Ok ok={s.embeddings.ok} /> {s.embeddings.ok ? "Opérationnelle" : "Indisponible"}</span>],
+    ["Conversions Office → PDF (LibreOffice)", s.office ? (
+      <span className="flex items-start gap-2"><Ok ok={s.office.ok} />
+        <span>{s.office.ok ? "Opérationnelles" : <>Indisponibles{s.office.note ? <> — <span className="font-normal text-muted">{s.office.note}</span></> : null}</>}</span>
+      </span>) : "–"],
     ["Profil matériel", PROFILES[s.profil] ?? s.profil],
     ["Carte graphique", s.gpu ?? "Aucune détectée (calcul sur le processeur)"],
-    ["Couches du modèle sur le GPU", String(s.llm.couches_gpu)],
+    ["Couches du modèle sur le GPU", s.llm.couches_gpu === null ? "Géré par le logiciel fournisseur" : String(s.llm.couches_gpu)],
     ["Contexte du modèle", `${s.llm.contexte.toLocaleString("fr-FR")} jetons`],
     ["Tâches", Object.entries(s.taches).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(" · ") || "aucune"],
     ["Données", `${fmtSize(s.donnees_octets)} dans ${s.dossier_donnees}`],
@@ -61,7 +67,7 @@ export default function StatusPage() {
       </p>
       {!s.llm.ok && (
         <p className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-800">
-          Le modèle ne répond pas. Fermez DocVault puis relancez-le ; si le problème persiste, consultez les journaux dans le dossier <code>data/logs</code>.
+          Le modèle ne répond pas. S'il vient d'un autre logiciel (Ollama, LM Studio…), vérifiez que celui-ci est lancé ; sinon fermez DocVault puis relancez-le. Si le problème persiste, consultez les journaux dans le dossier <code>data/logs</code>.
         </p>
       )}
     </div>

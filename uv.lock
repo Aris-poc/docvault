@@ -388,7 +388,7 @@ wheels = [
 
 [[package]]
 name = "docvault"
-version = "0.3.2"
+version = "0.6.3"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },

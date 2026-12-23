@@ -3,10 +3,11 @@ import {
   AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FileDown, Loader2, MessageSquarePlus,
   RefreshCw, Send, ShieldAlert, Sparkles, Square, SquarePen, Trash2,
 } from "lucide-react";
-import { api, fmtDate, fmtSize, stream, type Conversation, type Doc, type Message, type Source, type SummaryItem } from "../api";
+import { api, fmtDate, fmtSize, stream, type ActiveModel, type Conversation, type Doc, type Message, type Source, type SummaryItem } from "../api";
 import { go } from "../App";
+import ModelPicker from "../components/ModelPicker";
 import Markdown from "../components/Markdown";
-import { Progress, StatusBadge } from "../components/ui";
+import { ConfirmDialog, Progress, StatusBadge } from "../components/ui";
 
 const SUMMARY_HELP: Record<string, string> = {
   fiche: "La carte d'identité du document : type, sujet, langue, personnes citées, dates, montants. Rédigée automatiquement après l'analyse.",
@@ -85,7 +86,13 @@ export default function DocumentView({ id, initialTab }: { id: string; initialTa
               </button>
             ))}
           </div>
-          {doc.status !== "pret" && tab !== "infos" ? (
+          {doc.status === "indexation" && doc.texte_pret && tab !== "infos" ? (
+            <div className="flex items-center gap-2 border-b border-sky-100 bg-sky-50 px-4 py-2 text-[12.5px] text-sky-900">
+              <Loader2 className="size-3.5 shrink-0 animate-spin" />
+              <span>Index sémantique en construction ({Math.round(doc.progress * 100)} %) : vous pouvez déjà poser vos questions ; les réponses s'affineront une fois l'index terminé.</span>
+            </div>
+          ) : null}
+          {doc.status !== "pret" && !(doc.status === "indexation" && doc.texte_pret) && tab !== "infos" ? (
             <NotReady doc={doc} onAnalyze={load} />
           ) : tab === "chat" ? (
             <Chat doc={doc} onCite={cite} />
@@ -108,7 +115,7 @@ function NotReady({ doc, onAnalyze }: { doc: Doc; onAnalyze: () => void }) {
           <Loader2 className="size-4 animate-spin text-brand" /> Analyse du document en cours
         </div>
         <Progress value={doc.progress} />
-        <p className="mt-2 text-sm text-muted">{doc.message ?? "En attente"} — vous pouvez déjà parcourir les pages.</p>
+        <p className="mt-2 text-sm text-muted">{doc.message ?? "En attente"} — vous pouvez déjà parcourir les pages. L'assistant sera disponible dès que le texte sera extrait, sans attendre la fin de l'indexation.</p>
       </div>
     );
   return (
@@ -168,7 +175,7 @@ function PageViewer({ doc, page, setPage }: { doc: Doc; page: number; setPage: (
         <div ref={strip} className="hidden w-28 shrink-0 overflow-y-auto border-r border-line bg-white/50 p-2 xl:block">
           {Array.from({ length: doc.pages }, (_, i) => i + 1).map((p) => (
             <button key={p} data-p={p} onClick={() => setPage(p)} className={`mb-2 block w-full rounded-md p-1 text-center text-xs ${p === page ? "bg-brand-soft ring-2 ring-brand" : "hover:bg-white"}`}>
-              <img src={`/api/documents/${doc.id}/pages/${p}.png?w=200`} loading="lazy" alt={`Miniature page ${p}`} className="mx-auto mb-1 w-full bg-white shadow-sm" />
+              <img src={`/api/documents/${doc.id}/pages/${p}.png?w=200`} loading="lazy" alt={`Miniature page ${p}`} className="mx-auto mb-1 aspect-[1/1.414] w-full bg-white object-contain shadow-sm" />
               {p}
             </button>
           ))}
@@ -187,6 +194,8 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [modelLoading, setModelLoading] = useState(false);
+  const onModelState = useCallback((a: ActiveModel) => setModelLoading(a.etat === "chargement"), []);
   const [live, setLive] = useState<{ text: string; sources: Source[] } | null>(null);
   const [error, setError] = useState("");
   const abort = useRef<AbortController | null>(null);
@@ -198,11 +207,19 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
     return list;
   }, [doc.id]);
 
+  const [pending, setPending] = useState(false);
   const open = useCallback(async (c: Conversation) => {
     const full = await api.get<Conversation>(`/api/conversations/${c.id}`);
     setConv(full);
     setMessages(full.messages ?? []);
+    // dernière question sans réponse : la réponse est encore en cours de rédaction (page quittée, bouton Arrêter)
+    setPending(full.messages?.[full.messages.length - 1]?.role === "user");
   }, []);
+  useEffect(() => {
+    if (!pending || busy || !conv) return;
+    const t = setInterval(() => open(conv), 3000);
+    return () => clearInterval(t);
+  }, [pending, busy, conv, open]);
 
   useEffect(() => {
     loadConvs().then((list) => (list.length ? open(list[0]) : null));
@@ -238,6 +255,7 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
       );
     } catch (e) {
       if ((e as Error).name !== "AbortError") setError((e as Error).message);
+      else setPending(true);
     } finally {
       setLive(null);
       setBusy(false);
@@ -265,9 +283,11 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
     setMessages([]);
   }
 
+  const [askDelete, setAskDelete] = useState(false);
   async function deleteConv() {
     if (!conv) return;
     await api.del(`/api/conversations/${conv.id}`);
+    setAskDelete(false);
     const list = await loadConvs();
     if (list.length) open(list[0]);
     else newConv();
@@ -275,6 +295,9 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ConfirmDialog open={askDelete} title="Supprimer cette conversation ?" onCancel={() => setAskDelete(false)} onConfirm={deleteConv}>
+        « {conv?.title ?? "Conversation"} » et toutes ses questions et réponses seront supprimées. Le document et ses résumés sont conservés.
+      </ConfirmDialog>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <select
           className="min-w-0 flex-1 rounded-md border border-line bg-white px-2 py-1.5 text-sm"
@@ -301,7 +324,7 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             <a className="btn-ghost px-2" href={`/api/conversations/${conv.id}/export`} title="Exporter (Markdown)" aria-label="Exporter">
               <FileDown className="size-4" />
             </a>
-            <button className="btn-ghost px-2" onClick={deleteConv} title="Supprimer la conversation" aria-label="Supprimer la conversation">
+            <button className="btn-ghost px-2" onClick={() => setAskDelete(true)} title="Supprimer la conversation" aria-label="Supprimer la conversation">
               <Trash2 className="size-4" />
             </button>
           </>
@@ -336,6 +359,11 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             )}
           </div>
         )}
+        {pending && !live && (
+          <div className="mb-4 flex items-center gap-2 text-sm text-muted">
+            <Loader2 className="size-4 animate-spin" /> La réponse se termine en arrière-plan ; elle s'affichera ici et restera dans l'historique.
+          </div>
+        )}
         {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         <div ref={bottom} />
       </div>
@@ -364,16 +392,19 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             aria-label="Question"
           />
           {busy ? (
-            <button type="button" className="btn-outline" onClick={() => abort.current?.abort()} title="Arrêter">
+            <button type="button" className="btn-outline" onClick={() => abort.current?.abort()} title="Arrêter l'affichage (la réponse sera quand même enregistrée)">
               <Square className="size-4" />
             </button>
           ) : (
-            <button type="submit" className="btn-primary" disabled={!draft.trim()} title="Envoyer (Entrée)">
+            <button type="submit" className="btn-primary" disabled={!draft.trim() || modelLoading} title={modelLoading ? "Modèle en cours de chargement" : "Envoyer (Entrée)"}>
               <Send className="size-4" />
             </button>
           )}
         </div>
-        <p className="mt-1.5 text-[11.5px] text-muted">L'IA peut se tromper : vérifiez les pages citées. Rien ne quitte ce poste.</p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <ModelPicker onState={onModelState} />
+          <p className="text-[11.5px] text-muted">L'IA peut se tromper : vérifiez les pages citées. Rien ne quitte ce poste.</p>
+        </div>
       </form>
     </div>
   );
@@ -435,7 +466,11 @@ function Bubble({ m, onCite, canRegenerate, onRegenerate }: { m: Message; onCite
             {showSources ? "Masquer" : "Voir"} les passages consultés ({meta.sources!.length})
           </button>
         )}
-        {meta.duree_s !== undefined && <span className="ml-auto">{meta.duree_s} s</span>}
+        {(meta.duree_s !== undefined || meta.modele) && (
+          <span className="ml-auto" title={meta.fournisseur ? `Fournisseur : ${meta.fournisseur}` : undefined}>
+            {[meta.modele, meta.duree_s !== undefined ? `${meta.duree_s.toLocaleString("fr-FR")} s` : null].filter(Boolean).join(" · ")}
+          </span>
+        )}
       </div>
       {showSources && (
         <ul className="mt-2 space-y-2">

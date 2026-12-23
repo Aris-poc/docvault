@@ -313,7 +313,7 @@ function EditorView({ id }: { id: string }) {
         <div className="hidden overflow-y-auto border-r border-line bg-white/60 p-2 lg:block">
           {pages.map((_, i) => (
             <button key={i} onClick={() => { setPage(i + 1); setSel(null); }} className={`mb-2 block w-full rounded-md p-1 text-center text-xs ${page === i + 1 ? "bg-brand-soft ring-2 ring-brand" : "hover:bg-white"}`}>
-              <img src={`/api/documents/${id}/pages/${i + 1}.png?w=200`} loading="lazy" alt={`Page ${i + 1}`} className="mb-1 w-full bg-white shadow-sm" />
+              <img src={`/api/documents/${id}/pages/${i + 1}.png?w=200`} loading="lazy" alt={`Page ${i + 1}`} className="mb-1 aspect-[1/1.414] w-full bg-white object-contain shadow-sm" />
               {i + 1}{els.some((e) => e.page === i + 1) ? " •" : ""}
             </button>
           ))}
