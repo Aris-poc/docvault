@@ -26,6 +26,7 @@ export default function Home() {
   }, []);
 
   const ai = status ? status.llm.ok && status.embeddings.ok : null;
+  const officeOff = status ? !status.office?.ok : false;
 
   return (
     <div className="mx-auto max-w-6xl px-5 py-8 lg:px-10">
@@ -34,7 +35,7 @@ export default function Home() {
           <h1 className="text-[30px] font-bold leading-tight tracking-tight">Interrogez vos documents, sans qu'ils quittent ce poste.</h1>
           <p className="mt-2 max-w-xl text-muted">
             Déposez un PDF : DocVault l'analyse, prépare sa fiche d'identité et répond à vos questions en citant les pages.
-            Tout fonctionne sur ce poste, sans connexion : ni vos fichiers ni vos questions ne sont envoyés sur Internet.
+            Tout fonctionne sur ce poste : ni vos fichiers ni vos questions ne sont envoyés sur Internet.
           </p>
           <div className="mt-5">
             <Upload
@@ -135,12 +136,17 @@ export default function Home() {
             <p className="text-xs text-muted">Sans IA, instantanés, et l'original n'est jamais modifié.</p>
           </div>
           <div className="grid grid-cols-2 gap-2 p-4">
-            {QUICK.map((t) => (
-              <a key={t.id} href={t.id === "editer" ? "#/editeur" : `#/outils/${t.id}`} className="flex items-center gap-2.5 rounded-lg border border-line px-3 py-3 text-sm font-medium hover:border-brand hover:bg-brand-soft">
-                <t.icon className="size-[18px] text-brand" />
-                {t.label}
-              </a>
-            ))}
+            {QUICK.map((t) => {
+              const off = t.id === "office_pdf" && officeOff;
+              return (
+                <a key={t.id} href={t.id === "editer" ? "#/editeur" : `#/outils/${t.id}`}
+                  title={off ? "Indisponible : LibreOffice n'est pas installé sur ce poste" : undefined}
+                  className={`flex items-center gap-2.5 rounded-lg border border-line px-3 py-3 text-sm font-medium hover:border-brand hover:bg-brand-soft ${off ? "opacity-60" : ""}`}>
+                  <t.icon className="size-[18px] text-brand" />
+                  <span>{t.label}{off && <span className="block text-xs font-normal text-amber-800">LibreOffice absent</span>}</span>
+                </a>
+              );
+            })}
           </div>
         </section>
       </div>

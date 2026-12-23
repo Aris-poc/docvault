@@ -7,7 +7,36 @@ import SignaturePad from "../components/SignaturePad";
 import { PageHeader, Progress } from "../components/ui";
 import { CATEGORIES, findTool, type Field, type ToolDef } from "../toolDefs";
 
-type Caps = { office: boolean; ocr: boolean };
+export type Caps = { office: boolean; ocr: boolean; office_note?: string; systeme?: string };
+
+export function setupCommand(systeme?: string) {
+  return systeme === "windows" || !systeme ? "setup.cmd" : "./setup.sh";
+}
+
+/** Explique pourquoi les conversions Office sont indisponibles et ce qui reste utilisable. */
+export function OfficeNotice({ caps, compact = false }: { caps: Caps; compact?: boolean }) {
+  if (caps.office) return null;
+  return (
+    <div className="mb-6 flex gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+      <Info className="mt-0.5 size-4 shrink-0" />
+      <div>
+        <div className="font-semibold">Conversions Word, Excel, PowerPoint et HTML vers PDF indisponibles</div>
+        {!compact && <div className="mt-0.5">{caps.office_note}</div>}
+        <div className="mt-0.5">
+          Elles nécessitent LibreOffice, qui n'est pas installé sur ce poste. Tout le reste fonctionne normalement, y compris
+          les conversions <b>depuis</b> un PDF (vers Word, Excel, PowerPoint, images ou texte), l'IA, l'OCR et l'éditeur.
+        </div>
+        {!compact && (
+          <div className="mt-1 text-amber-800">
+            Pour les ajouter plus tard, relancez <code>{setupCommand(caps.systeme)}</code>, ou{" "}
+            <code>{setupCommand(caps.systeme)} {caps.systeme === "windows" || !caps.systeme ? "-AvecOffice" : "--avec-office"}</code>{" "}
+            pour l'installer même si le poste est jugé trop juste. Vos documents sont conservés.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function Tools({ tool }: { tool?: string }) {
   const [caps, setCaps] = useState<Caps | null>(null);
@@ -23,6 +52,7 @@ export default function Tools({ tool }: { tool?: string }) {
     return (
       <div className="mx-auto max-w-6xl px-5 py-8 lg:px-10">
         <PageHeader title="Outils PDF" subtitle="Tous les traitements s'exécutent sur ce poste, sans connexion. Le document d'origine n'est jamais modifié : un nouveau fichier est créé." />
+        {caps && <OfficeNotice caps={caps} compact />}
         {CATEGORIES.map((c) => (
           <section key={c.id} className="mb-8">
             <h2 className="text-sm font-bold uppercase tracking-wide text-muted">{c.label}</h2>
@@ -36,7 +66,7 @@ export default function Tools({ tool }: { tool?: string }) {
                     <div>
                       <div className="font-bold">{t.label}</div>
                       <div className="mt-0.5 text-sm text-muted">{t.desc}</div>
-                      {off && <div className="mt-1 text-xs font-semibold text-amber-800">Composant non installé : relancez setup.cmd</div>}
+                      {off && <div className="mt-1 text-xs font-semibold text-amber-800">{t.needs === "office" ? "Indisponible : LibreOffice n'est pas installé" : `Indisponible : modèles OCR absents (relancez ${setupCommand(caps?.systeme)})`}</div>}
                     </div>
                   </a>
                 );
@@ -166,10 +196,11 @@ function ToolRunner({ def, caps }: { def: ToolDef; caps: Caps | null }) {
         <ArrowLeft className="size-4" /> Tous les outils
       </button>
       <PageHeader title={def.label} subtitle={def.desc} />
-      {unavailable && (
+      {unavailable && caps && def.needs === "office" && <OfficeNotice caps={caps} />}
+      {unavailable && caps && def.needs === "ocr" && (
         <p className="mb-4 flex gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
           <AlertTriangle className="size-4 shrink-0" />
-          Le composant nécessaire ({def.needs === "office" ? "LibreOffice" : "modèles OCR"}) n'est pas installé sur ce poste. Relancez setup.cmd.
+          Les modèles OCR ne sont pas installés sur ce poste. Relancez {setupCommand(caps.systeme)}.
         </p>
       )}
       {def.note && (

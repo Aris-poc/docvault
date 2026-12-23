@@ -41,11 +41,16 @@ class Settings:
     profile: str = "leger"
     gpu_name: str = ""
     ocr_dir: str = ""               # modèles OCR (défaut : models/ocr)
-    soffice: str = ""               # LibreOffice (soffice.exe) pour les conversions Office et HTML
+    soffice: str = ""               # LibreOffice (soffice) pour les conversions Office et HTML
+    office_note: str = ""           # raison de l'absence de LibreOffice, écrite par le script setup
+    backend: str = ""               # moteur de calcul de llama.cpp : cuda | vulkan | metal | cpu
+    models_dir: str = ""            # dossier des modèles (défaut : celui du modèle installé, sinon models/)
+    ollama_url: str = "http://127.0.0.1:11434"   # Ollama, s'il est installé sur le poste
+    lmstudio_url: str = "http://127.0.0.1:1234"  # serveur local de LM Studio, s'il est activé
 
     # Limites et réglages
-    max_upload_mb: int = 200
-    max_pages: int = 2000
+    max_upload_mb: int = 400
+    max_pages: int = 4000
     chunk_chars: int = 1400
     chunk_overlap: int = 200
     top_k: int = 6

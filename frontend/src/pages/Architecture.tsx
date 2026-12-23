@@ -47,22 +47,23 @@ const QUESTION_STEPS = [
 ];
 
 const CHOICES: [string, string, string, string][] = [
-  ["Installation", "uv + Python installés dans le dossier du projet", "Une seule commande, aucun droit administrateur, rien n'est écrit ailleurs : supprimer le dossier suffit à tout désinstaller.", "Docker Desktop : installation séparée, dépend de WSL2, licence payante dans les grandes entreprises."],
+  ["Installation", "uv + Python installés dans le dossier du projet", "Une seule commande sous Windows, Linux ou macOS, aucun droit administrateur, rien n'est écrit ailleurs : supprimer le dossier suffit à tout désinstaller.", "Docker Desktop : installation séparée, dépend de WSL2, licence payante dans les grandes entreprises."],
   ["Interface", "Application web locale (React, TypeScript, Tailwind)", "Rien à installer sur le poste ; le même code servira une future version partagée sur un serveur.", "Application de bureau (Electron) : plus lourde, sans bénéfice ici."],
   ["Application", "Python et FastAPI", "Python offre les meilleures bibliothèques pour les PDF et l'IA ; FastAPI documente l'API automatiquement.", "—"],
-  ["Moteur d'IA", "llama.cpp", "Exécutable natif Windows, fonctionne avec une carte NVIDIA (CUDA), AMD ou Intel (Vulkan), ou sur le seul processeur ; modèles compressés (GGUF) qui tiennent dans peu de mémoire.", "Ollama : installation séparée. vLLM : conçu pour des serveurs Linux puissants."],
+  ["Moteur d'IA", "llama.cpp", "Programme natif pour Windows, Linux et macOS ; utilise une carte NVIDIA (CUDA), AMD ou Intel (Vulkan), la puce d'un Mac Apple Silicon (Metal), ou le seul processeur ; modèles compressés (GGUF) qui tiennent dans peu de mémoire.", "Ollama : installation séparée. vLLM : conçu pour des serveurs Linux puissants."],
   ["Modèle de langage", "Ministral 3 (Mistral AI) ou Gemma 4 (Google), selon la carte graphique", "Licence Apache 2.0 sans restriction d'usage, bon niveau en français ; le plus grand modèle qui tient dans la mémoire de la carte est choisi automatiquement.", "Llama (Meta) : licence spécifique avec conditions d'usage."],
   ["Recherche", "Hybride : index plein texte (SQLite FTS5) + vecteurs bge-m3", "Les mots-clés retrouvent les références et montants exacts ; le sens retrouve les formulations différentes. bge-m3 est multilingue et sous licence MIT.", "Recherche par le sens seule : rate souvent les chiffres et références précises."],
   ["Données", "SQLite", "Un seul fichier, aucune administration, sauvegarde par simple copie ; supprimer un document efface tout ce qui en dérive dans la même opération.", "PostgreSQL : utile à plusieurs utilisateurs, superflu sur un poste. Prévu pour la version serveur."],
   ["Tâches de fond", "File de tâches enregistrée dans SQLite", "Les analyses longues ne bloquent pas l'interface et reprennent si DocVault est fermé ou le PC éteint.", "File en mémoire : tout serait perdu à la fermeture."],
-  ["OCR", "OnnxTR (modèles de 34 Mo)", "Licence Apache 2.0, reconnaît les accents français et le symbole €, aucun programme supplémentaire à installer.", "Tesseract : demande un installeur Windows avec droits administrateur."],
+  ["OCR", "OnnxTR (modèles de 34 Mo)", "Licence Apache 2.0, reconnaît les accents français et le symbole €, aucun programme supplémentaire à installer.", "Tesseract : demande une installation séparée, avec droits administrateur sous Windows."],
   ["Outils PDF", "pypdf, pikepdf, PDFium, reportlab, pdfplumber", "Licences permissives (BSD, MIT, Apache, MPL) ; PDFium n'exécute jamais le JavaScript caché dans un PDF.", "PyMuPDF et Ghostscript : licence AGPL, contraignante en cas de diffusion."],
-  ["Conversions Office", "LibreOffice, extrait sans installation", "Convertit fidèlement Word, Excel, PowerPoint et OpenDocument ; licence MPL.", "Microsoft Office : nécessite une licence et une installation."],
+  ["Conversions Office", "LibreOffice, extrait sans installation", "Convertit fidèlement Word, Excel, PowerPoint et OpenDocument ; licence MPL. Facultatif : l'installation l'ignore sur un poste trop juste (moins de 8 Go de mémoire ou de 3 Go d'espace libre) et l'application l'indique.", "Microsoft Office : nécessite une licence et une installation."],
+  ["Choix du modèle", "llama.cpp intégré, Ollama, LM Studio ou tout serveur local compatible OpenAI", "Chacun garde ses habitudes : un clic dans le chat change de modèle, l'historique est conservé. Le catalogue n'affiche que des modèles libres (Apache 2.0), classés selon la mémoire du poste, vérifiés par empreinte SHA-256.", "Un seul modèle imposé : trop lent sur un petit portable, sous-exploité sur un gros poste."],
   ["Signature électronique", "pyHanko (norme PAdES)", "Signature reconnue par les lecteurs PDF, avec le certificat de l'utilisateur ; licence MIT.", "—"],
 ];
 
 const SECURITY = [
-  ["Rien ne sort du poste", "Aucun composant n'appelle de service Internet. Le code refuse d'utiliser un moteur d'IA distant. Internet ne sert qu'à l'installation."],
+  ["Rien ne sort du poste", "Aucun composant n'envoie de données sur Internet. Le code refuse tout moteur d'IA qui ne tourne pas sur ce poste (Ollama et LM Studio compris : adresse locale obligatoire). Internet ne sert qu'à l'installation et, à votre demande, au téléchargement d'un modèle public."],
   ["Accès limité à ce poste", "DocVault et ses moteurs n'écoutent que sur 127.0.0.1 : aucun autre ordinateur du réseau ne peut s'y connecter."],
   ["Lien personnel", "L'interface s'ouvre avec le lien affiché au démarrage. Les requêtes venant d'un autre site web sont refusées (protections contre le « DNS rebinding » et les requêtes intersites)."],
   ["Secrets jamais enregistrés", "Les mots de passe et certificats saisis restent en mémoire le temps du traitement, puis sont effacés : ni base, ni journal, ni disque."],
@@ -98,7 +99,7 @@ export default function Architecture() {
           <p className="mt-1 text-muted">
             DocVault est une application « on-premise » : l'interface, l'intelligence artificielle, la reconnaissance de caractères et les
             conversions tournent sur votre ordinateur. Vos documents, vos questions et les réponses ne sont envoyés à aucun service en ligne.
-            Une fois installé, DocVault fonctionne sans connexion Internet.
+            Une fois installé, DocVault fonctionne sans connexion Internet ; il ne s'y connecte que si vous demandez à télécharger un nouveau modèle.
           </p>
           {s && (
             <p className="mt-3 text-sm">

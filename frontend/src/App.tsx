@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, FileText, History, Home as HomeIcon, KeyRound, Menu, Network, SquarePen, Wrench, X } from "lucide-react";
+import { Activity, Cpu, FileText, History, Home as HomeIcon, KeyRound, Menu, Network, SquarePen, Wrench, X } from "lucide-react";
 import { api } from "./api";
 import Home from "./pages/Home";
 import Documents from "./pages/Documents";
@@ -9,6 +9,8 @@ import HistoryPage from "./pages/History";
 import StatusPage from "./pages/Status";
 import Editor from "./pages/Editor";
 import Architecture from "./pages/Architecture";
+import Models from "./pages/Models";
+import { loadModels } from "./modelsStore";
 
 export type Route = { name: string; id?: string; arg?: string };
 
@@ -26,12 +28,23 @@ const NAV = [
   { name: "documents", label: "Mes documents", icon: FileText },
   { name: "outils", label: "Outils PDF", icon: Wrench },
   { name: "editeur", label: "Éditeur PDF", icon: SquarePen },
+  { name: "modeles", label: "Modèles d'IA", icon: Cpu },
   { name: "historique", label: "Historique", icon: History },
   { name: "etat", label: "État du système", icon: Activity },
   { name: "architecture", label: "Architecture", icon: Network },
 ];
 
 export default function App() {
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    api.get<{ version: string }>("/api/capabilities").then((c) => setVersion(c.version)).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    // préchargement : la page Modèles d'IA et le sélecteur du chat s'affichent sans attente
+    const t = setTimeout(() => loadModels().catch(() => undefined), 800);
+    return () => clearTimeout(t);
+  }, []);
+
   const [route, setRoute] = useState<Route>(parse(window.location.hash));
   const [auth, setAuth] = useState<boolean | null>(null);
   const [menu, setMenu] = useState(false);
@@ -88,6 +101,9 @@ export default function App() {
     case "etat":
       page = <StatusPage />;
       break;
+    case "modeles":
+      page = <Models />;
+      break;
     case "architecture":
       page = <Architecture />;
       break;
@@ -127,9 +143,9 @@ export default function App() {
           ))}
         </nav>
         <div className="mt-auto px-5 py-4 text-[11.5px] leading-snug text-white/45">
-          Vos documents, questions et réponses restent sur ce poste. Aucune connexion Internet n'est utilisée.
+          Vos documents, questions et réponses restent sur ce poste. Internet ne sert qu'à télécharger un modèle, à votre demande.
           <br />
-          <span className="text-white/35">DocVault 0.3</span>
+          <span className="text-white/35" title="Version installée">DocVault {version}</span>
         </div>
       </aside>
       {menu && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setMenu(false)} />}

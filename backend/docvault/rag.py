@@ -179,15 +179,21 @@ def ground(text: str, pages: dict[int, str]) -> Grounding:
         checkable = [n for n in nums if n not in missing_everywhere]
         lw = _words(line)
 
+        def has(n: str, p: int) -> bool:   # nombre entier présent (2026 ne correspond pas à « 12026 »)
+            return re.search(rf"(?<!\d){re.escape(n)}(?!\d)", norm_pages.get(p, "")) is not None
+
         def best_page(cited: int) -> int | None:
             if checkable:
-                if all(n in norm_pages.get(cited, "") for n in checkable):
+                here = sum(has(n, cited) for n in checkable)
+                if here == len(checkable):
                     return None
-                cands = [p for p, t in norm_pages.items() if all(n in t for n in checkable)]
-                if not cands:
-                    cands = [p for p, t in norm_pages.items() if any(n in t for n in checkable)]
-                if cands and cited not in cands:
-                    return min(cands, key=lambda p: (-len(lw & words_pages[p]), abs(p - cited)))
+                score = {p: sum(has(n, p) for n in checkable) for p in pages}
+                best = max(pages, key=lambda p: (score[p], len(lw & words_pages[p]), -abs(p - cited)))
+                # On ne corrige que si la page citée ne contient aucun des chiffres, qu'une autre les contient,
+                # et que celle-ci correspond au moins autant au contenu de la ligne : un chiffre de contexte
+                # (« le lot n° 12 », « en 2026 ») ne doit pas déplacer une citation juste.
+                if here == 0 and score[best] > 0 and len(lw & words_pages[best]) >= len(lw & words_pages.get(cited, set())):
+                    return best
                 return None
             if not lw or cited not in pages:
                 return None

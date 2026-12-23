@@ -104,3 +104,23 @@ def test_strip_unrequested_interpretation():
     assert not cut and "Interprétation" in t
     only = "### Interprétation\nTout."
     assert rag.strip_unrequested_interpretation(only, "Quel est le prix ?") == (only, False)
+
+
+def test_context_number_does_not_move_a_correct_citation():
+    """Cas réel (PV de copropriété) : « lot n° 12 » ou « en 2026 » ne doit pas déplacer une citation juste."""
+    from docvault import rag
+    pages = {
+        2: "Résolution 2 : le budget prévisionnel 2027 est en hausse de 8 % par rapport à 2026. "
+           "Résolution 3 : les charges courantes du lot n° 12 s'élèvent à 2 310 euros par an.",
+        3: "Résolution 5 : ravalement des façades, 126 000 euros. La quote-part du lot n° 12 s'élève à 3 125 euros. "
+           "Résolution 7 : diagnostic de la toiture-terrasse.",
+        4: "Résolution 8 : procédure judiciaire contre l'entreprise Étanchéité Exemple, infiltrations par la "
+           "toiture-terrasse au 5e étage. Les impayés de charges représentent 6 % du budget annuel ; deux "
+           "copropriétaires font l'objet d'une procédure de recouvrement.",
+    }
+    keep1 = "Une procédure judiciaire vise Étanchéité Exemple pour des infiltrations ; elle ne concerne pas le lot n° 12 [p. 4]."
+    keep2 = "Les impayés représentent 6 % du budget (en 2026), deux copropriétaires en procédure de recouvrement [p. 4]."
+    assert rag.ground(keep1, pages).corrections == []
+    assert rag.ground(keep2, pages).corrections == []
+    fix = rag.ground("La quote-part du lot n° 12 est de 3 125 € [p. 4].", pages)
+    assert fix.corrections == [{"de": 4, "vers": 3}] and "[p. 3]" in fix.text

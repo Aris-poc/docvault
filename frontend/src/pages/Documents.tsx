@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, Search, Sparkles, Trash2 } from "lucide-react";
 import { api, fmtDate, fmtSize, type Doc } from "../api";
 import Upload from "../components/Upload";
-import { Empty, PageHeader, Progress, StatusBadge } from "../components/ui";
+import { ConfirmDialog, Empty, PageHeader, Progress, StatusBadge } from "../components/ui";
 
 export default function Documents() {
   const [docs, setDocs] = useState<Doc[] | null>(null);
@@ -10,7 +10,12 @@ export default function Documents() {
   const [confirm, setConfirm] = useState<Doc | null>(null);
   const [error, setError] = useState("");
 
-  const load = useCallback(() => api.get<Doc[]>("/api/documents").then(setDocs).catch((e) => setError(e.message)), []);
+  // numéro de requête : une réponse partie avant une suppression ne réaffiche jamais le document supprimé
+  const seq = useRef(0);
+  const load = useCallback(() => {
+    const id = ++seq.current;
+    return api.get<Doc[]>("/api/documents").then((d) => id === seq.current && setDocs(d)).catch((e) => setError(e.message));
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -28,9 +33,10 @@ export default function Documents() {
     load();
   }
   async function remove(d: Doc) {
-    await api.del(`/api/documents/${d.id}`).catch((e) => setError(e.message));
+    await api.del(`/api/documents/${d.id}`);          // une erreur reste affichée dans la boîte
+    setDocs((list) => list?.filter((x) => x.id !== d.id) ?? list);
     setConfirm(null);
-    load();
+    await load();
   }
 
   return (
@@ -73,7 +79,10 @@ export default function Documents() {
                   {(d.status === "indexation" || d.status === "en_attente") && (
                     <div className="mt-1.5 max-w-sm">
                       <Progress value={d.progress} />
-                      <div className="mt-1 text-xs text-muted">{d.message ?? "En attente d'analyse"}</div>
+                      <div className="mt-1 text-xs text-muted">
+                        {d.message ?? "En attente d'analyse"}
+                        {d.texte_pret ? " — déjà interrogeable" : ""}
+                      </div>
                     </div>
                   )}
                   {d.status === "erreur" && <div className="mt-1 text-xs text-red-700">{d.message}</div>}
@@ -99,24 +108,9 @@ export default function Documents() {
         )}
       </div>
 
-      {confirm && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true">
-          <div className="card w-full max-w-md p-6">
-            <h2 className="mb-2 text-lg font-bold">Supprimer ce document ?</h2>
-            <p className="mb-5 text-sm text-muted">
-              « {confirm.name} » sera supprimé définitivement, avec son index, ses résumés et ses conversations. Cette action est irréversible.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button className="btn-outline" onClick={() => setConfirm(null)}>
-                Annuler
-              </button>
-              <button className="btn-primary" onClick={() => remove(confirm)}>
-                Supprimer
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog open={!!confirm} title="Supprimer ce document ?" onCancel={() => setConfirm(null)} onConfirm={() => (confirm ? remove(confirm) : undefined)}>
+        « {confirm?.name} » sera supprimé définitivement, avec son index, ses résumés et ses conversations. Cette action est irréversible.
+      </ConfirmDialog>
     </div>
   );
 }

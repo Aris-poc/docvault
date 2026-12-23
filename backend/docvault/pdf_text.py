@@ -62,19 +62,29 @@ def clean_text(t: str) -> str:
     return t.strip()
 
 
-def extract_pages(path: Path) -> list[str]:
-    """Texte de chaque page (index 0 = page 1)."""
+def extract_pages(path: Path, on_page=None) -> list[str]:
+    """Texte de chaque page (index 0 = page 1).
+
+    Le verrou PDFium est pris page par page : pendant l'extraction d'un très gros document, l'affichage
+    des pages et l'analyse des autres documents continuent. on_page(i, total) permet de suivre et d'annuler.
+    """
     out = []
     with _LOCK:
         doc = pdfium.PdfDocument(str(path))
-        try:
-            for i in range(len(doc)):
+        total = len(doc)
+    try:
+        for i in range(total):
+            with _LOCK:
                 page = doc[i]
                 tp = page.get_textpage()
-                out.append(clean_text(tp.get_text_bounded()))
+                raw = tp.get_text_bounded()
                 tp.close()
                 page.close()
-        finally:
+            out.append(clean_text(raw))
+            if on_page and (i % 25 == 0 or i == total - 1):
+                on_page(i + 1, total)
+    finally:
+        with _LOCK:
             doc.close()
     return out
 
