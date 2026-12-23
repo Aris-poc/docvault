@@ -141,6 +141,20 @@ class Database:
             c.executescript(SCHEMA)
             c.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                       (str(SCHEMA_VERSION),))
+            self._migrate(c)
+
+    @staticmethod
+    def _migrate(c: sqlite3.Connection) -> None:
+        """Ajouts de colonnes des versions récentes (bases créées par une version antérieure)."""
+        def has(table: str, col: str) -> bool:
+            return any(r[1] == col for r in c.execute(f"PRAGMA table_info({table})"))
+        if not has("documents", "texte_pret"):
+            # texte extrait et découpé : le document peut être interrogé (recherche par mots-clés)
+            c.execute("ALTER TABLE documents ADD COLUMN texte_pret INTEGER NOT NULL DEFAULT 0")
+            c.execute("UPDATE documents SET texte_pret=1 WHERE indexed=1 OR id IN (SELECT DISTINCT doc_id FROM chunks)")
+        if not has("jobs", "priority"):
+            # plus petit = plus urgent : demandes de l'utilisateur avant les traitements automatiques
+            c.execute("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 5")
 
     def _connect(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)

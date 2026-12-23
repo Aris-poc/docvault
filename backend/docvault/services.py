@@ -29,9 +29,14 @@ def safe_stem(name: str) -> str:
 
 def ingest(db: Database, payload: dict, progress) -> dict:
     """Analyse un document ; en cas d'échec, le document passe en « erreur » et peut être relancé."""
+    from .jobs import JobCancelled
     try:
         return _ingest(db, payload, progress)
+    except JobCancelled:
+        raise
     except Exception as e:
+        if QUEUE is not None and QUEUE.stopping:
+            raise                      # fermeture de DocVault : l'analyse reprendra au démarrage
         msg = str(e)
         if isinstance(e, llm.LlmUnavailable):
             msg = "Le moteur d'IA ne répondait pas pendant l'analyse. Relancez l'analyse (" + msg[:200] + ")."
@@ -39,22 +44,37 @@ def ingest(db: Database, payload: dict, progress) -> dict:
         raise
 
 
+QUEUE = None   # file de tâches (définie par register_all)
+
+
+def _alive(db: Database, doc_id: str) -> bool:
+    return db.one("SELECT 1 AS x FROM documents WHERE id=?", (doc_id,)) is not None
+
+
+def _size_priority(pages: int) -> int:
+    """Petits documents d'abord : ils sont prêts en quelques secondes au lieu d'attendre les gros."""
+    return 3 if pages <= 30 else 5 if pages <= 300 else 7
+
+
 def _ingest(db: Database, payload: dict, progress) -> dict:
+    """Étape 1 : texte, OCR et découpage. Le document devient interrogeable (recherche par mots-clés)
+    et sa fiche peut être rédigée sans attendre l'index sémantique, construit en parallèle (étape 2)."""
     doc_id = payload["doc_id"]
     doc = db.one("SELECT * FROM documents WHERE id=?", (doc_id,))
     if not doc:
         return {"ignore": "document supprimé"}
 
     def step(p: float, msg: str) -> None:
-        progress(p, msg)
+        progress(p, msg)                       # lève JobCancelled si le document a été supprimé
         db.run("UPDATE documents SET status='indexation', progress=?, message=? WHERE id=?", (p, msg, doc_id))
 
     t0 = time.time()
     # 1. texte des pages (sauté si déjà fait : reprise)
     have = db.one("SELECT COUNT(*) AS n FROM pages WHERE doc_id=?", (doc_id,))["n"]
     if have != doc["pages"]:
-        step(0.02, "Extraction du texte")
-        texts = pdf_text.extract_pages(doc_path(doc_id))
+        step(0.01, "Extraction du texte")
+        texts = pdf_text.extract_pages(doc_path(doc_id), lambda i, n: step(
+            0.01 + 0.07 * i / n, f"Extraction du texte {i}/{n}"))
         with db.tx() as c:
             c.execute("DELETE FROM pages WHERE doc_id=?", (doc_id,))
             c.executemany("INSERT INTO pages(doc_id, page_no, text) VALUES (?,?,?)",
@@ -63,17 +83,16 @@ def _ingest(db: Database, payload: dict, progress) -> dict:
     # 1 bis. OCR des pages sans couche texte (PDF scanné), si les modèles OCR sont installés
     from .tools import ocr
     empty = [i for i, t in enumerate(texts, start=1) if len(t) < 30]
-    ocr_pages = 0
+    n_ocr = len(empty) if empty and ocr.available() else 0
     if empty and ocr.available():
         done = {r["page_no"] for r in db.all("SELECT page_no FROM pages WHERE doc_id=? AND text LIKE '[OCR]%'", (doc_id,))}
         for k, pno in enumerate(empty):
             if pno in done:
                 continue
-            step(0.02 + 0.3 * k / len(empty), f"Lecture des pages scannées (OCR) {k + 1}/{len(empty)}")
+            step(0.08 + 0.3 * k / len(empty), f"Lecture des pages scannées (OCR) {k + 1}/{len(empty)}")
             pt = ocr.ocr_image(ocr.render(doc_path(doc_id), pno - 1))
             db.run("UPDATE pages SET text=? WHERE doc_id=? AND page_no=?",
                    ("[OCR] " + pt.text if pt.text else "[OCR]", doc_id, pno))
-            ocr_pages += 1
         texts = [r["text"].removeprefix("[OCR] ").removeprefix("[OCR]") for r in
                  db.all("SELECT text FROM pages WHERE doc_id=? ORDER BY page_no", (doc_id,))]
         with db.tx() as c:
@@ -86,24 +105,75 @@ def _ingest(db: Database, payload: dict, progress) -> dict:
                            "Vérifiez que le document contient bien du texte lisible."
                            if ocr.available() else
                            "Aucun texte détecté : ce PDF semble scanné. Les modèles OCR ne sont pas installés : "
-                           "relancez setup.cmd.")
+                           "relancez l'installation.")
 
-    # 2. fragments
+    # 2. fragments (alimentent aussi l'index plein texte : interrogeable dès maintenant)
     n_chunks = db.one("SELECT COUNT(*) AS n FROM chunks WHERE doc_id=?", (doc_id,))["n"]
     if n_chunks == 0:
-        step(0.08, "Découpage en fragments")
+        step(0.39, "Découpage en fragments")
         chunks = chunking.chunk_pages(texts, settings.chunk_chars, settings.chunk_overlap)
         with db.tx() as c:
             c.executemany("INSERT INTO chunks(doc_id, page_no, seq, section, text) VALUES (?,?,?,?,?)",
                           [(doc_id, ch.page_no, ch.seq, ch.section, ch.text) for ch in chunks])
+    db.run("UPDATE documents SET texte_pret=1 WHERE id=?", (doc_id,))
+    step(0.4, "Texte prêt : indexation sémantique en file d'attente")
 
-    # 3. vecteurs (seuls les fragments sans vecteur sont traités : reprise possible)
+    # étapes suivantes, en parallèle : index sémantique et fiche
+    prio = _size_priority(doc["pages"])
+    if not QUEUE.pending("embed", doc_id):
+        QUEUE.submit("embed", {"doc_id": doc_id, "ocr_pages": n_ocr}, priority=prio)
+    if payload.get("fiche", True) and not db.one("SELECT 1 AS x FROM summaries WHERE doc_id=? AND kind='fiche'", (doc_id,)) \
+            and not QUEUE.pending("summary", doc_id, '"fiche"'):
+        QUEUE.submit("summary", {"doc_id": doc_id, "kind": "fiche", "auto": True}, priority=10 + prio)
+    return {"pages_texte": text_pages, "duree_s": round(time.time() - t0, 1)}
+
+
+def embed_doc(db: Database, payload: dict, progress) -> dict:
+    try:
+        return _embed_doc(db, payload, progress)
+    except Exception as e:
+        from .jobs import JobCancelled
+        if not isinstance(e, JobCancelled) and not (QUEUE is not None and QUEUE.stopping):
+            msg = str(e)
+            if isinstance(e, llm.LlmUnavailable):
+                msg = "Le moteur de recherche sémantique ne répondait pas. Relancez l'analyse (" + msg[:200] + ")."
+            db.run("UPDATE documents SET status='erreur', message=? WHERE id=?", (msg[:500], payload["doc_id"]))
+        raise
+
+
+def _embed_doc(db: Database, payload: dict, progress) -> dict:
+    """Étape 2 : vecteurs de recherche sémantique (seuls les fragments sans vecteur : reprise possible)."""
+    doc_id = payload["doc_id"]
+    doc = db.one("SELECT * FROM documents WHERE id=?", (doc_id,))
+    if not doc:
+        return {"ignore": "document supprimé"}
+    t0 = time.time()
     todo = db.all("SELECT id, section, text FROM chunks WHERE doc_id=? AND embedding IS NULL ORDER BY id",
                   (doc_id,))
     total = db.one("SELECT COUNT(*) AS n FROM chunks WHERE doc_id=?", (doc_id,))["n"]
     done = total - len(todo)
-    batch = 16
+    from .engine import embeddings_on_gpu
+    # sur processeur, petits lots : une requête d'un gros document ne retarde pas longtemps celles
+    # des autres documents indexés en même temps ; sur carte graphique, lots plus grands (plus rapide)
+    gpu = embeddings_on_gpu()
+    batch = 16 if gpu else 4
+    t_start, start_done = time.time(), done
     for i in range(0, len(todo), batch):
+        msg = f"Indexation sémantique {done}/{total}"
+        if done - start_done >= 2 * batch:          # estimation du temps restant (gros documents)
+            rest = (total - done) * (time.time() - t_start) / (done - start_done)
+            if rest >= 90:
+                msg += f" — environ {round(rest / 60)} min restantes"
+        progress(0.4 + 0.6 * done / max(total, 1), msg)          # point d'annulation
+        db.run("UPDATE documents SET status='indexation', progress=?, message=? WHERE id=?",
+               (0.4 + 0.6 * done / max(total, 1), msg, doc_id))
+        if not gpu:
+            # une question est en cours de réponse : l'indexation (sur processeur) attend qu'elle finisse
+            waited = 0.0
+            while llm.ACTIVE_CHATS > 0 and waited < 180:
+                progress(0.4 + 0.6 * done / max(total, 1), msg + " — en pause pendant une réponse")
+                time.sleep(0.5)
+                waited += 0.5
         part = todo[i:i + batch]
         inputs = [(f"{r['section']}\n{r['text']}" if r["section"] else r["text"]) for r in part]
         vecs = llm.embed(inputs, batch=batch)
@@ -111,25 +181,40 @@ def _ingest(db: Database, payload: dict, progress) -> dict:
             c.executemany("UPDATE chunks SET embedding=? WHERE id=?",
                           [(v.astype(np.float32).tobytes(), r["id"]) for v, r in zip(vecs, part)])
         done += len(part)
-        step(0.1 + 0.85 * done / max(total, 1), f"Indexation sémantique {done}/{total}")
     vectors.drop(doc_id)
+    if not _alive(db, doc_id):
+        return {"ignore": "document supprimé"}
 
+    n_pages = doc["pages"]
+    text_pages = doc["text_pages"] if doc["text_pages"] is not None else n_pages
     msg = None
-    n_ocr = len(empty) if empty and ocr.available() else 0
+    n_ocr = payload.get("ocr_pages", 0)
     if n_ocr:
         msg = f"{n_ocr} page(s) scannée(s) lue(s) par reconnaissance de caractères (OCR) : vérifiez les chiffres importants."
-    if text_pages < len(texts):
-        msg = (msg + " " if msg else "") + f"{len(texts) - text_pages} page(s) sans texte lisible n'ont pas été analysées."
+    if text_pages < n_pages:
+        msg = (msg + " " if msg else "") + f"{n_pages - text_pages} page(s) sans texte lisible n'ont pas été analysées."
     db.run("UPDATE documents SET status='pret', indexed=1, progress=1, message=? WHERE id=?", (msg, doc_id))
     db.log("indexation", {"doc": doc_id, "fragments": total, "duree_s": round(time.time() - t0, 1)})
-    return {"fragments": total, "pages_texte": text_pages, "duree_s": round(time.time() - t0, 1)}
+    return {"fragments": total, "duree_s": round(time.time() - t0, 1)}
 
 
 def summary(db: Database, payload: dict, progress) -> dict:
     doc_id, kind = payload["doc_id"], payload["kind"]
-    if not db.one("SELECT id FROM documents WHERE id=? AND indexed=1", (doc_id,)):
-        raise RuntimeError("Le document doit d'abord être analysé.")
-    content = summarize.summarize(db, doc_id, kind, progress)
+    if not _alive(db, doc_id):
+        return {"ignore": "document supprimé"}
+    if not db.one("SELECT id FROM documents WHERE id=? AND (texte_pret=1 OR indexed=1)", (doc_id,)):
+        raise RuntimeError("Le texte du document n'est pas encore extrait.")
+    prio = payload.get("priority", 5)
+
+    def checkpoint(p: float, msg: str) -> None:
+        progress(p, msg)
+        # entre deux lectures : une fiche longue cède sa place à une demande plus urgente
+        # (petit document, résumé demandé par l'utilisateur) ; ses notes sont gardées
+        if QUEUE is not None and QUEUE.more_urgent("resume", prio):
+            from .jobs import JobYield
+            raise JobYield()
+
+    content = summarize.summarize(db, doc_id, kind, checkpoint)
     db.log("resume", {"doc": doc_id, "type": kind})
     return {"kind": kind, "length": len(content)}
 
@@ -327,8 +412,11 @@ def pdf_tool(db: Database, payload: dict, progress) -> dict:
 
 
 def register_all(db: Database, queue: JobQueue) -> None:
-    queue.register("ingest", "ia", lambda p, pr: ingest(db, p, pr))
-    queue.register("summary", "ia", lambda p, pr: summary(db, p, pr))
+    global QUEUE
+    QUEUE = queue
+    queue.register("ingest", "extraction", lambda p, pr: ingest(db, p, pr))
+    queue.register("embed", "indexation", lambda p, pr: embed_doc(db, p, pr))
+    queue.register("summary", "resume", lambda p, pr: summary(db, p, pr))
     queue.register("pdf_tool", "pdf", lambda p, pr: pdf_tool(db, p, pr))
 
 

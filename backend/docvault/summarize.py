@@ -51,52 +51,93 @@ REDUCE_SYSTEM = ("Tu rédiges en français à partir de notes de lecture d'un do
                  "les faits que tu reprends. Tu recopies les chiffres et les dates tels qu'ils sont écrits, sans "
                  "calcul ni déduction. Si une information manque, tu ne la complètes pas.")
 
-GROUP_CHARS = 7000      # ≈ 2 000 tokens de texte source par appel
+GROUP_CHARS = 7000      # ≈ 2 000 tokens de texte source par appel (modèle à 8 192 jetons de contexte)
 NOTES_LIMIT = 9000      # au-delà, les notes sont elles-mêmes condensées
+# Fiche et résumé court d'un long document : lecture d'extraits répartis dans tout le document plutôt
+# que de toutes les pages (un document de 3 000 pages demanderait des centaines d'appels au modèle).
+# Le résumé détaillé et les points clés lisent tout ; les notes déjà prises sont réutilisées.
+FAST_KINDS = {"fiche", "court"}
+FAST_GROUPS = 8
+# Résumé détaillé et points clés : lecture complète jusqu'à 60 lectures (environ 400 pages de texte dense) ;
+# au-delà (documents de plusieurs milliers de pages), 60 lectures réparties, ce que le résumé indique.
+FULL_GROUPS = 60
 
 
-def _groups(pages: list[tuple[int, str]]) -> list[tuple[int, int, str]]:
+def group_chars() -> int:
+    """Groupes plus grands quand le modèle a un grand contexte : moins d'appels, résumé plus rapide."""
+    from .providers import CURRENT
+    return 14000 if CURRENT.get("context", 8192) >= 16000 else GROUP_CHARS
+
+
+def sample(n: int, k: int = FAST_GROUPS) -> list[int]:
+    """Indices de k groupes sur n : le début (titre, sommaire, introduction), la fin, et des groupes
+    régulièrement espacés entre les deux."""
+    if n <= k:
+        return list(range(n))
+    head = [0, 1, 2]
+    tail = [n - 1]
+    middle = k - len(head) - len(tail)
+    step = (n - 1 - 3) / (middle + 1)
+    picks = {round(3 + step * (i + 1)) for i in range(middle)}
+    return sorted(set(head) | picks | set(tail))
+
+
+def _groups(pages: list[tuple[int, str]], limit: int = GROUP_CHARS) -> list[tuple[int, int, str]]:
     out, buf, start, size = [], [], None, 0
     for no, text in pages:
         if not text.strip():
             continue
         block = f"--- Page {no} ---\n{text}"
-        if buf and size + len(block) > GROUP_CHARS:
+        if buf and size + len(block) > limit:
             out.append((start, prev, "\n\n".join(buf)))
             buf, size, start = [], 0, None
         if start is None:
             start = no
         # une page énorme est tronquée plutôt que d'exploser le contexte
-        buf.append(block[:GROUP_CHARS])
-        size += min(len(block), GROUP_CHARS)
+        buf.append(block[:limit])
+        size += min(len(block), limit)
         prev = no
     if buf:
         out.append((start, prev, "\n\n".join(buf)))
     return out
 
 
-def build_notes(db: Database, doc_id: str, progress: Callable[[float, str], None]) -> str:
+def build_notes(db: Database, doc_id: str, progress: Callable[[float, str], None],
+                fast: bool = False) -> tuple[str, str | None]:
+    """Notes de lecture du document. Retourne (notes, mention de couverture si lecture par extraits)."""
     pages = [(r["page_no"], r["text"]) for r in
              db.all("SELECT page_no, text FROM pages WHERE doc_id=? ORDER BY page_no", (doc_id,))]
+    limit = group_chars()
     total_chars = sum(len(t) for _, t in pages)
-    if total_chars <= GROUP_CHARS:
+    if total_chars <= limit:
         # document court : pas besoin de notes intermédiaires
-        return "\n\n".join(f"--- Page {n} ---\n{t}" for n, t in pages if t.strip())
-    groups = _groups(pages)
-    done = {r["idx"]: r for r in db.all("SELECT * FROM summary_parts WHERE doc_id=?", (doc_id,))}
+        return "\n\n".join(f"--- Page {n} ---\n{t}" for n, t in pages if t.strip()), None
+    groups = _groups(pages, limit)
+    chosen = sample(len(groups)) if fast else sample(len(groups), FULL_GROUPS)
+    coverage = None
+    if len(chosen) < len(groups):
+        read = sum(groups[i][1] - groups[i][0] + 1 for i in chosen)
+        coverage = (f"Document long ({len(pages)} pages) : cette synthèse a été établie à partir d'extraits répartis "
+                    f"dans tout le document (environ {read} pages lues, dont le début et la fin). "
+                    + ("Le résumé détaillé en lit davantage." if fast else
+                       "Pour un point précis, interrogez l'assistant : il cherche dans toutes les pages."))
+    # notes déjà prises (même découpage) : réutilisées, y compris d'un résumé à l'autre
+    done = {(r["page_start"], r["page_end"]): r["content"]
+            for r in db.all("SELECT * FROM summary_parts WHERE doc_id=?", (doc_id,))}
     notes = []
-    for i, (a, b, text) in enumerate(groups):
-        if i in done and done[i]["page_start"] == a:
-            notes.append(done[i]["content"])
+    for k, i in enumerate(chosen):
+        a, b, text = groups[i]
+        if (a, b) in done:
+            notes.append(done[(a, b)])
             continue
-        progress(0.85 * i / len(groups), f"Lecture des pages {a} à {b}")
+        progress(0.85 * k / len(chosen), f"Lecture des pages {a} à {b}")
         content = llm.chat([
             {"role": "system", "content": MAP_SYSTEM},
             {"role": "user", "content": f"<document>\n{text}\n</document>\n\nPrends des notes concises "
                                         f"(puces) des informations importantes de ces pages, avec [p. N]."},
-        ], max_tokens=500)
+        ], max_tokens=400)
         db.run("INSERT OR REPLACE INTO summary_parts(doc_id, idx, page_start, page_end, content) "
-               "VALUES (?,?,?,?,?)", (doc_id, i, a, b, content))
+               "VALUES (?,?,?,?,?)", (doc_id, a, a, b, content))
         notes.append(content)
     joined = "\n\n".join(notes)
     # condensation hiérarchique si les notes restent trop longues pour un appel
@@ -116,7 +157,7 @@ def build_notes(db: Database, doc_id: str, progress: Callable[[float, str], None
                                                        f"en gardant les faits importants et les [p. N]."}],
                           max_tokens=700) for c in chunks]
         joined = "\n\n".join(notes)
-    return joined
+    return joined, coverage
 
 
 def summarize(db: Database, doc_id: str, kind: str, progress: Callable[[float, str], None]) -> str:
@@ -124,7 +165,7 @@ def summarize(db: Database, doc_id: str, kind: str, progress: Callable[[float, s
         raise ValueError(f"Type de résumé inconnu : {kind}")
     t0 = time.time()
     doc = db.one("SELECT name FROM documents WHERE id=?", (doc_id,))
-    notes = build_notes(db, doc_id, progress)
+    notes, coverage = build_notes(db, doc_id, progress, fast=kind in FAST_KINDS)
     progress(0.9, "Rédaction")
     spec = KINDS[kind]
     content = llm.chat([
@@ -138,10 +179,12 @@ def summarize(db: Database, doc_id: str, kind: str, progress: Callable[[float, s
     pages = {r["page_no"]: r["text"] for r in db.all("SELECT page_no, text FROM pages WHERE doc_id=?", (doc_id,))}
     g = rag.ground(content.strip(), pages)
     content = g.text
+    if coverage:
+        content += f"\n\n> {coverage}"
     if g.unfound_numbers:
         content += ("\n\n> Contrôle automatique : ces nombres n'apparaissent pas tels quels dans le document "
                     f"(calcul ou erreur possible du modèle) : {', '.join(g.unfound_numbers)}.")
     db.run("INSERT OR REPLACE INTO summaries(doc_id, kind, content, model, duration_s, created_at) "
-           "VALUES (?,?,?,?,?,?)", (doc_id, kind, content, settings.llm_name,
+           "VALUES (?,?,?,?,?,?)", (doc_id, kind, content, llm.model_name(),
                                     round(time.time() - t0, 1), time.time()))
     return content

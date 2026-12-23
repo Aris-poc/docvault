@@ -26,7 +26,7 @@ def fake_embed(texts, batch=16):
     return np.vstack(out)
 
 
-def fake_stream(messages, max_tokens=900, temperature=0.2):
+def fake_stream(messages, max_tokens=900, temperature=0.2, background=False):
     user = messages[-1]["content"]
     if "<extraits>" in user:
         page = user.split('page="')[1].split('"')[0]
@@ -233,7 +233,8 @@ def test_convert_upload_and_editor_endpoints(client, tmp_path):
     assert client.get(f"/api/operations/{r['op_id']}/download").content[:5] == b"%PDF-"
     assert client.post("/api/convert/images_pdf", files=[("files", ("x.exe", b"MZ", "application/x"))]).status_code == 400
     caps = client.get("/api/capabilities").json()
-    assert set(caps) == {"office", "ocr"}
+    assert {"office", "ocr", "office_note", "systeme", "max_upload_mb", "max_pages", "version"} == set(caps)
+    assert caps["max_upload_mb"] == 400 and caps["max_pages"] == 4000
     doc = upload(client, make_simple(tmp_path / "e.pdf", 2))
     info = client.get(f"/api/documents/{doc['id']}/pages-info").json()
     assert len(info) == 2 and 590 < info[0]["w"] < 600
@@ -290,3 +291,34 @@ def test_failed_analysis_can_be_restarted(client, tmp_path):
     while client.get(f"/api/documents/{doc['id']}").json()["status"] != "pret":
         assert time.time() < end
         time.sleep(0.2)
+
+
+def test_office_missing_is_explained(client, monkeypatch):
+    from docvault.config import settings
+    from docvault.tools import convert as tv
+    monkeypatch.setattr(tv, "office_available", lambda: False)
+    monkeypatch.setattr(settings, "office_note", "Non installé : ce poste a 6 Go de mémoire vive.")
+    caps = client.get("/api/capabilities").json()
+    assert caps["office"] is False and "6 Go" in caps["office_note"] and caps["systeme"] in ("linux", "macos", "windows")
+    st = client.get("/api/status").json()
+    assert st["office"] == {"ok": False, "note": "Non installé : ce poste a 6 Go de mémoire vive."}
+    r = client.post("/api/convert/office_pdf", files={"files": ("a.txt", b"bonjour", "text/plain")})
+    assert r.status_code == 409 and "LibreOffice" in r.json()["detail"] and "6 Go" in r.json()["detail"]
+    # les conversions qui n'utilisent pas LibreOffice restent disponibles
+    assert client.get("/api/capabilities").json()["ocr"] in (True, False)
+
+
+def test_answer_saved_even_if_page_closed(client, tmp_path):
+    """Quitter la page pendant la réponse ne doit pas laisser la question sans réponse."""
+    doc = upload(client, make_pdf(tmp_path / "ferme.pdf"), analyze=True)
+    end = time.time() + 30
+    while client.get(f"/api/documents/{doc['id']}").json()["status"] != "pret":
+        assert time.time() < end
+        time.sleep(0.2)
+    cid = client.post(f"/api/documents/{doc['id']}/conversations").json()["id"]
+    with client.stream("POST", f"/api/conversations/{cid}/ask", json={"question": "Quel est le prix ?"}) as r:
+        next(r.iter_lines())                  # on lit le début puis on ferme la page
+    end = time.time() + 10
+    while len(client.get(f"/api/conversations/{cid}").json()["messages"]) < 2:
+        assert time.time() < end, "réponse perdue"
+        time.sleep(0.1)

@@ -6,11 +6,18 @@ Tout ce que vous faites reste sur votre ordinateur.
 ## 1. Importer un document
 
 - **Accueil** ou **Mes documents** : glissez un ou plusieurs PDF dans la zone de dépôt, ou cliquez pour les choisir
-  (200 Mo et 2 000 pages au plus par fichier).
+  (400 Mo et 4 000 pages au plus par fichier).
 - DocVault vérifie que le fichier est un vrai PDF et repère les doublons.
-- L'**analyse** démarre aussitôt, en arrière-plan : extraction du texte (lecture des pages scannées par OCR si besoin),
-  découpage, indexation, puis rédaction de la **fiche du document**. Une barre de progression indique l'avancement.
-  Vous pouvez continuer à travailler pendant ce temps ; si DocVault est fermé, l'analyse reprend au prochain démarrage.
+- L'**analyse** démarre aussitôt, en arrière-plan, et plusieurs documents sont traités en même temps : un petit
+  document n'attend pas la fin d'un gros. Elle se fait en trois temps :
+  1. extraction du texte (lecture des pages scannées par OCR si besoin) : quelques secondes, après quoi le document est
+     déjà **interrogeable** (badge bleu « Interrogeable ») ;
+  2. index sémantique, qui affine les réponses : un bandeau dans l'assistant indique sa progression ;
+  3. en parallèle, rédaction de la **fiche du document**. Pour un long document, elle s'appuie sur des extraits
+     répartis dans tout le document, ce qu'elle précise ; le résumé détaillé lit tout.
+- Vous pouvez continuer à travailler pendant ce temps ; une question posée dans l'assistant passe avant les résumés en
+  cours. Si DocVault est fermé, l'analyse reprend au prochain démarrage. Supprimer un document en cours d'analyse
+  arrête aussitôt son traitement.
 - Un document protégé par mot de passe est importé mais pas analysé : déverrouillez-le d'abord avec
   **Outils PDF > Déverrouiller**.
 
@@ -23,6 +30,9 @@ Ouvrez un document depuis **Mes documents**. La page s'affiche à gauche ; l'ong
 - **Voir les passages consultés** montre les extraits que l'IA a lus pour répondre.
 - **Copier**, **Régénérer** (nouvelle rédaction de la dernière réponse) et **Exporter** (fichier Markdown) sont disponibles.
 - Plusieurs conversations peuvent coexister sur un même document ; elles sont conservées.
+- **Changer de modèle** : sous la zone de question, cliquez sur le nom du modèle et choisissez-en un autre.
+  La conversation continue avec le nouveau modèle, sans rien perdre ; chaque réponse indique le modèle qui l'a écrite.
+  Pendant le chargement (quelques secondes à une minute), l'envoi de questions est suspendu.
 
 Bonnes pratiques :
 - Posez des questions précises : « Quel est le préavis de résiliation ? » plutôt que « Parle-moi du contrat ».
@@ -100,7 +110,33 @@ Onglet **Document** : numéros de page (`Page {page} sur {total}`), en-tête et 
 Raccourcis : **Suppr** efface l'élément sélectionné, **Ctrl+Z** annule, **Échap** revient à la sélection.
 **Enregistrer une copie** crée le nouveau PDF.
 
-## 6. Historique et état du système
+## 6. Modèles d'IA
+
+La page **Modèles d'IA** permet de choisir, télécharger et supprimer les modèles qui rédigent les réponses.
+
+- **Votre poste** : mémoire vive, carte graphique et espace libre, qui déterminent les modèles utilisables.
+- **Installés sur ce poste** : les modèles déjà présents, regroupés par logiciel. **Utiliser** en fait le modèle actif ;
+  la corbeille supprime le fichier (le modèle utilisé ne peut pas être supprimé).
+- **À télécharger** : les modèles du catalogue, classés pour ce poste :
+
+| Indication | Signification |
+|---|---|
+| Recommandé pour ce poste | Le modèle le plus capable qui reste confortable sur votre matériel |
+| Rapide sur ce poste | Tient entièrement dans la carte graphique (ou la puce d'un Mac) |
+| Fonctionne bien | Tourne sur le processeur ou en partie sur la carte, à vitesse correcte |
+| Fonctionne, mais lent | Utilisable, mais une réponse peut prendre une minute ou plus |
+| Trop lourd pour ce poste | Mémoire insuffisante : le téléchargement est désactivé |
+
+Le téléchargement démarre quand vous cliquez sur **Télécharger** : il se fait en arrière-plan (vous pouvez continuer à
+travailler), peut être annulé, reprend où il s'était arrêté en cas de coupure, et le fichier est vérifié avant d'être
+utilisable. C'est la seule connexion à Internet de DocVault ; elle ne transmet aucun document.
+
+**Ollama, LM Studio et autres logiciels** : s'ils sont lancés sur ce poste, DocVault les détecte et affiche leurs modèles,
+utilisables comme les autres. Avec Ollama, vous pouvez aussi télécharger des modèles depuis cette page (suggestions
+adaptées au poste, ou nom libre). Pour LM Studio, activez son serveur local (onglet *Developer*) et téléchargez les
+modèles dans LM Studio. Tout autre serveur local compatible avec l'API OpenAI s'ajoute par son adresse.
+
+## 7. Historique et état du système
 
 - **Historique** : résultats des outils (téléchargeables) et journal d'activité. Le journal ne contient ni le texte de vos
   questions ni aucun mot de passe.

@@ -8,14 +8,16 @@
 # Connexion Internet nécessaire PENDANT l'installation uniquement. Ensuite, DocVault fonctionne hors ligne.
 #
 #   - LibreOffice (conversions Word/Excel/PowerPoint/HTML -> PDF), extrait sans installation ;
+#     ignoré si le poste manque de mémoire (< 8 Go) ou d'espace disque (< 3 Go restants), ce qui est signalé ;
 #   - les modèles OCR (lecture des PDF scannés).
-# Usage : setup.cmd [-Profil auto|leger|equilibre|qualite] [-NoStart] [-LlamaTag b1234] [-Backend auto|cuda|vulkan|cpu] [-SansOffice]
+# Usage : setup.cmd [-Profil auto|leger|equilibre|qualite] [-NoStart] [-LlamaTag b1234] [-Backend auto|cuda|vulkan|cpu] [-SansOffice] [-AvecOffice]
 
 param(
     [ValidateSet("auto", "leger", "equilibre", "qualite")][string]$Profil = "auto",
     [ValidateSet("auto", "cuda", "vulkan", "cpu")][string]$Backend = "auto",
     [string]$LlamaTag = "latest",
     [switch]$SansOffice,
+    [switch]$AvecOffice,
     [switch]$NoStart
 )
 
@@ -74,11 +76,10 @@ if (-not [Environment]::Is64BitOperatingSystem) { Fail "Windows 64 bits requis."
 $drive = (Get-Item $Root).PSDrive
 $freeGo = [math]::Round($drive.Free / 1GB, 1)
 Info "Espace libre sur $($drive.Name): : $freeGo Go"
-$needGo = if ($SansOffice) { 10 } else { 12 }
-if ($freeGo -lt $needGo) { Fail "Au moins $needGo Go d'espace libre sont nécessaires (modèles d'IA et LibreOffice compris)." }
+if ($freeGo -lt 10) { Fail "Au moins 10 Go d'espace libre sont nécessaires (modèles d'IA). LibreOffice, facultatif, demande environ 3 Go de plus." }
 $ramGo = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
 Info "Mémoire vive : $ramGo Go"
-if ($ramGo -lt 8) { Warn "Moins de 8 Go de RAM : DocVault sera lent." }
+if ($ramGo -lt 7.5) { Warn "Moins de 8 Go de RAM : DocVault sera lent." }
 
 # Carte graphique
 $gpuName = ""; $vramMo = 0; $gpuVendor = "aucun"
@@ -284,42 +285,63 @@ foreach ($m in $cfgModels.ocr) {
 Step "7/8" "LibreOffice (conversions Office et HTML vers PDF)"
 $loDir = Join-Path $Rt "libreoffice"
 $soffice = Get-ChildItem -Path $loDir -Recurse -Filter soffice.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($SansOffice) {
-    Info "Ignoré (-SansOffice) : les conversions Word, Excel, PowerPoint et HTML seront indisponibles."
-} elseif (-not $soffice) {
-    try {
-        # dernière version stable publiée par The Document Foundation
-        $index = (Invoke-WebRequest -Uri "https://download.documentfoundation.org/libreoffice/stable/" -UseBasicParsing).Content
-        $versions = [regex]::Matches($index, 'href="(\d+\.\d+\.\d+)/"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ } -Descending
-        $loVer = $versions | Select-Object -First 1
-        if (-not $loVer) { throw "version introuvable" }
-        $msiName = "LibreOffice_$($loVer)_Win_x86-64.msi"
-        $msi = Join-Path $Rt $msiName
-        Info "Téléchargement de LibreOffice $loVer (environ 350 Mo)…"
-        Download "https://download.documentfoundation.org/libreoffice/stable/$loVer/win/x86_64/$msiName" $msi
-        # Extraction sans installation (pas de droits administrateur) avec lessmsi (licence MIT)
-        $lessDir = Join-Path $Rt "lessmsi"
-        $less = Get-ChildItem -Path $lessDir -Recurse -Filter lessmsi.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $less) {
-            $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/activescott/lessmsi/releases/latest" -Headers @{ "User-Agent" = "DocVault-setup" }
-            $asset = @($rel.assets | ForEach-Object { $_ }) | Where-Object { $_.name -match '^lessmsi-v[\d\.]+\.zip$' } | Select-Object -First 1
-            if (-not $asset) { throw "lessmsi introuvable" }
-            $zip = Join-Path $Rt $asset.name
-            Download $asset.browser_download_url $zip
-            Expand-Archive -Path $zip -DestinationPath $lessDir -Force
-            Remove-Item $zip
-            $less = Get-ChildItem -Path $lessDir -Recurse -Filter lessmsi.exe | Select-Object -First 1
+$officeNote = ""
+if (-not $soffice) {
+    foreach ($c in @("$env:ProgramFiles\LibreOffice\program\soffice.exe", "${env:ProgramFiles(x86)}\LibreOffice\program\soffice.exe")) {
+        if ($c -and (Test-Path $c)) { $soffice = Get-Item $c; Info "LibreOffice déjà installé sur le poste : $c"; break }
+    }
+}
+if (-not $soffice) {
+    $freeNow = [math]::Round((Get-PSDrive $drive.Name).Free / 1GB, 1)
+    if ($SansOffice) {
+        $officeNote = "Non installé à la demande de l'utilisateur (option -SansOffice)."
+    } elseif (-not $AvecOffice -and $ramGo -lt 7.5) {
+        # 7,5 : un poste vendu « 8 Go » en déclare souvent un peu moins (mémoire réservée à la carte graphique)
+        $officeNote = "Non installé : ce poste a $(("$ramGo") -replace "\.", ",") Go de mémoire vive ; avec moins de 8 Go, LibreOffice ralentirait trop le modèle d'IA."
+    } elseif (-not $AvecOffice -and $freeNow -lt 3) {
+        $officeNote = "Non installé : il ne restait que $(("$freeNow") -replace "\.", ",") Go d'espace libre, LibreOffice en demande environ 3."
+    } else {
+        try {
+            # dernière version stable publiée par The Document Foundation
+            $index = (Invoke-WebRequest -Uri "https://download.documentfoundation.org/libreoffice/stable/" -UseBasicParsing).Content
+            $versions = [regex]::Matches($index, 'href="(\d+\.\d+\.\d+)/"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object { [version]$_ } -Descending
+            $loVer = $versions | Select-Object -First 1
+            if (-not $loVer) { throw "version introuvable" }
+            $msiName = "LibreOffice_$($loVer)_Win_x86-64.msi"
+            $msiUrl = "https://download.documentfoundation.org/libreoffice/stable/$loVer/win/x86_64/$msiName"
+            $msi = Join-Path $Rt $msiName
+            Info "Téléchargement de LibreOffice $loVer (environ 350 Mo)…"
+            Download $msiUrl $msi
+            # somme de contrôle publiée par le serveur de LibreOffice
+            $shaTxt = (Invoke-WebRequest -Uri "$msiUrl.sha256" -UseBasicParsing).Content
+            if ($shaTxt -is [byte[]]) { $shaTxt = [Text.Encoding]::ASCII.GetString($shaTxt) }
+            $expected = ($shaTxt.Trim() -split '\s+')[0]
+            if ((Get-FileHash $msi -Algorithm SHA256).Hash -ine $expected) { Remove-Item $msi -ErrorAction SilentlyContinue; throw "somme de contrôle incorrecte" }
+            Info "Somme de contrôle SHA-256 vérifiée."
+            # Extraction sans installation (pas de droits administrateur) avec lessmsi (licence MIT)
+            $lessDir = Join-Path $Rt "lessmsi"
+            $less = Get-ChildItem -Path $lessDir -Recurse -Filter lessmsi.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $less) {
+                $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/activescott/lessmsi/releases/latest" -Headers @{ "User-Agent" = "DocVault-setup" }
+                $asset = @($rel.assets | ForEach-Object { $_ }) | Where-Object { $_.name -match '^lessmsi-v[\d\.]+\.zip$' } | Select-Object -First 1
+                if (-not $asset) { throw "lessmsi introuvable" }
+                $zip = Join-Path $Rt $asset.name
+                Download $asset.browser_download_url $zip
+                Expand-Archive -Path $zip -DestinationPath $lessDir -Force
+                Remove-Item $zip
+                $less = Get-ChildItem -Path $lessDir -Recurse -Filter lessmsi.exe | Select-Object -First 1
+            }
+            Info "Extraction de LibreOffice (quelques minutes)…"
+            New-Item -ItemType Directory -Force -Path $loDir | Out-Null
+            $lessPath = $less.FullName
+            Run-Native { & $lessPath x $msi "$loDir\" } | Out-Null
+            $soffice = Get-ChildItem -Path $loDir -Recurse -Filter soffice.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            Remove-Item $msi -ErrorAction SilentlyContinue
+            if (-not $soffice) { throw "soffice.exe absent après extraction" }
+        } catch {
+            $officeNote = "LibreOffice n'a pas pu être installé ($($_.Exception.Message)). Relancez setup.cmd pour réessayer."
+            $soffice = $null
         }
-        Info "Extraction de LibreOffice (quelques minutes)…"
-        New-Item -ItemType Directory -Force -Path $loDir | Out-Null
-        $lessPath = $less.FullName
-        Run-Native { & $lessPath x $msi "$loDir\" } | Out-Null
-        $soffice = Get-ChildItem -Path $loDir -Recurse -Filter soffice.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-        Remove-Item $msi -ErrorAction SilentlyContinue
-        if (-not $soffice) { throw "soffice.exe absent après extraction" }
-    } catch {
-        Warn "LibreOffice n'a pas pu être installé ($($_.Exception.Message)). Les conversions Office seront indisponibles ; le reste fonctionne."
-        $soffice = $null
     }
 }
 if ($soffice) {
@@ -332,8 +354,16 @@ if ($soffice) {
     $profileUri = "file:///" + ((Join-Path $testDir "profil") -replace "\\", "/")
     Run-Native { & $sofficePath "-env:UserInstallation=$profileUri" --headless --norestore --convert-to pdf --outdir $testDir $txt } | Out-Null
     if (Test-Path (Join-Path $testDir "test.pdf")) { Info "LibreOffice opérationnel : $sofficePath" }
-    else { Warn "LibreOffice est présent mais la conversion de test a échoué. Les conversions Office risquent de ne pas fonctionner." }
+    else {
+        $officeNote = "LibreOffice est présent mais la conversion de test a échoué pendant l'installation (voir data\setup.log)."
+        $soffice = $null
+    }
     Remove-Item $testDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+if (-not $soffice) {
+    Warn $officeNote
+    Info "Conséquence : la conversion Word, Excel, PowerPoint ou HTML vers PDF sera indisponible. Tout le reste fonctionne"
+    Info "(IA, OCR, éditeur, compression, protection, conversions depuis un PDF). L'application l'indique là où c'est utile."
 }
 
 # ------------------------------------------------------------------ 8. Configuration
@@ -352,6 +382,7 @@ $cfg = [ordered]@{
     backend        = $usedBackend
     ocr_dir        = $ocrDir
     soffice        = $(if ($soffice) { $soffice.FullName } else { "" })
+    office_note    = $officeNote
 }
 $json = $cfg | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $Data "config.json"), $json, (New-Object Text.UTF8Encoding $false))

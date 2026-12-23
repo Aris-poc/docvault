@@ -47,8 +47,10 @@ class VectorCache:
         ids = np.array([r["id"] for r in rows], dtype=np.int64)
         mat = (np.vstack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
                if rows else np.zeros((0, 1), dtype=np.float32))
-        with self._lock:
-            self._data[doc_id] = (ids, mat)
+        d = db.one("SELECT indexed FROM documents WHERE id=?", (doc_id,))
+        if d and d["indexed"]:            # index incomplet (en construction) : jamais mis en cache
+            with self._lock:
+                self._data[doc_id] = (ids, mat)
         return ids, mat
 
     def drop(self, doc_id: str) -> None:

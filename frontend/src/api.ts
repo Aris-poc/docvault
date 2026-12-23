@@ -6,6 +6,7 @@ export type Doc = {
   size: number;
   pages: number;
   indexed: number;
+  texte_pret?: number;
   status: "fichier" | "en_attente" | "indexation" | "pret" | "erreur";
   progress: number;
   message: string | null;
@@ -41,6 +42,7 @@ export type MessageMeta = {
   flags?: string[];
   duree_s?: number;
   modele?: string;
+  fournisseur?: string;
   mode?: string;
 };
 
@@ -60,15 +62,82 @@ export type Operation = {
 
 export type Status = {
   version: string;
-  llm: { ok: boolean; modele: string; contexte: number; couches_gpu: number };
+  llm: { ok: boolean; modele: string; fournisseur?: string | null; etat?: string; contexte: number; couches_gpu: number | null };
   embeddings: { ok: boolean };
   profil: string;
   gpu: string | null;
+  office?: { ok: boolean; note: string };
   taches: Record<string, number>;
   donnees_octets: number;
   dossier_donnees: string;
   statistiques: { documents: number; pages: number; analyses: number };
   reseau: string;
+};
+
+export type ActiveModel = {
+  provider: string | null;
+  provider_nom: string | null;
+  model: string;
+  nom: string;
+  contexte: number;
+  etat: "pret" | "chargement" | "erreur" | "arrete";
+  message: string;
+  cible: { provider: string; model: string; nom: string } | null;
+};
+
+export type InstalledModel = { id: string; nom: string; taille_go: number | null; catalogue?: string | null; details?: string; charge?: boolean };
+
+export type ProviderInfo = {
+  id: string;
+  kind: "integre" | "ollama" | "lmstudio" | "openai";
+  nom: string;
+  url: string;
+  disponible: boolean;
+  installes: InstalledModel[];
+  erreur: string | null;
+  peut_telecharger: boolean;
+  peut_supprimer: boolean;
+  retirable: boolean;
+};
+
+export type CatalogEntry = {
+  id: string;
+  nom: string;
+  editeur: string;
+  fichier: string;
+  taille_go: number;
+  memoire_go: number;
+  parametres_md: number;
+  actifs_md: number;
+  contexte: number;
+  licence: string;
+  description: string;
+  points_forts: string;
+  ollama?: string;
+  moe?: boolean;
+  installe: boolean;
+  recommande: boolean;
+  evaluation: { niveau: "rapide" | "correct" | "lent" | "trop_lourd"; texte: string };
+};
+
+export type Download = {
+  id: string;
+  provider: string;
+  catalogue: string | null;
+  model: string | null;
+  nom: string;
+  statut: Job["status"];
+  progression: number;
+  message: string | null;
+};
+
+export type ModelsInfo = {
+  actif: ActiveModel;
+  materiel: { ram_go: number; gpu: string | null; vram_go: number; type: "cpu" | "nvidia" | "apple" | "vulkan"; systeme: string };
+  fournisseurs: ProviderInfo[];
+  catalogue: CatalogEntry[];
+  telechargements: Download[];
+  disque_libre_go: number;
 };
 
 export class ApiError extends Error {

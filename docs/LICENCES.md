@@ -3,8 +3,10 @@
 | Composant | Rôle | Licence |
 |---|---|---|
 | llama.cpp (ggml-org) | Moteur d'inférence local | MIT |
-| Ministral 3 3B / 8B Instruct (Mistral AI) | Modèles de langage | Apache 2.0 |
-| Gemma 4 E4B (Google) | Modèle de langage | Apache 2.0 |
+| Ministral 3 3B / 8B / 14B Instruct (Mistral AI) | Modèles de langage (installé par défaut ou au catalogue) | Apache 2.0 |
+| Gemma 4 E2B / E4B / 26B A4B (Google) | Modèles de langage | Apache 2.0 |
+| Qwen3 4B Instruct 2507, Qwen3 30B A3B Instruct 2507 (Alibaba Qwen) | Modèles de langage (catalogue) | Apache 2.0 |
+| Mistral Small 3.2 24B Instruct (Mistral AI) | Modèle de langage (catalogue) | Apache 2.0 |
 | bge-m3 (BAAI) | Recherche sémantique | MIT |
 | FastAPI, Starlette, Uvicorn, httpx | API web | MIT / BSD |
 | pypdf | Outils PDF | BSD-3 |
@@ -25,3 +27,7 @@
 | Bibliothèques CUDA (NVIDIA, archive « cudart » de llama.cpp) | Accélération GPU NVIDIA | Licence NVIDIA, redistribution encadrée : téléchargées depuis la publication officielle de llama.cpp |
 
 Aucun composant sous licence AGPL (PyMuPDF, Ghostscript) n'est utilisé.
+
+Les modèles du catalogue ne sont pas livrés avec DocVault : ils sont téléchargés depuis Hugging Face à la demande de
+l'utilisateur (dépôts `mistralai`, `ggml-org`, `unsloth`). Les modèles utilisés via Ollama, LM Studio ou un autre serveur
+relèvent de la licence choisie par l'utilisateur dans ce logiciel.

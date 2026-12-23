@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import time
 from contextlib import asynccontextmanager
@@ -16,7 +17,9 @@ from fastapi.responses import (FileResponse, JSONResponse, PlainTextResponse, Re
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, llm, pdf_ops, pdf_text, rag, retrieval, services, summarize
+from . import (__version__, catalog, llm, model_service, pdf_ops, pdf_text, providers, rag, retrieval, services,
+               summarize)
+from .engine import engine
 from .config import ROOT, settings
 from .db import Database, new_id
 from .jobs import JobQueue
@@ -41,11 +44,36 @@ class ToolReq(BaseModel):
     params: dict = {}
 
 
+class ActiveReq(BaseModel):
+    provider: str
+    model: str
+
+
+class DownloadReq(BaseModel):
+    provider: str = "integre"
+    catalogue: str | None = None
+    model: str | None = None
+
+
+class ProviderReq(BaseModel):
+    nom: str = ""
+    url: str
+
+
 def create_app(start_workers: bool = True) -> FastAPI:
     db = Database(settings.db_path)
     queue = JobQueue(db)
     services.register_all(db, queue)
+    model_service.register(db, queue)
+    model_service.warm_up(db)
     secret = settings.secret()
+    if providers.CURRENT["provider"] is None:
+        # application lancée sans le lanceur (tests, serveur externe) : modèle actif sans démarrer de moteur
+        act = providers.get_active(db)
+        try:
+            providers.set_current(providers.get(db, act["provider"]), act["model"])
+        except KeyError:
+            providers.set_current(providers.get(db, "integre"), act["model"])
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -76,6 +104,8 @@ def create_app(start_workers: bool = True) -> FastAPI:
                 if origin and origin.split("//")[-1].split(":")[0] not in ("127.0.0.1", "localhost"):
                     return JSONResponse({"detail": "Origine refusée."}, 403)
         resp: Response = await call_next(request)
+        if path.startswith("/api/") and "cache-control" not in resp.headers:
+            resp.headers["Cache-Control"] = "no-store"     # données toujours à jour (listes, états)
         resp.headers["X-Content-Type-Options"] = "nosniff"
         resp.headers["X-Frame-Options"] = "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
@@ -107,6 +137,11 @@ def create_app(start_workers: bool = True) -> FastAPI:
     async def upload(files: list[UploadFile] = File(...), analyze: bool = Form(True)):
         results = []
         limit = settings.max_upload_mb * 1024 * 1024
+        # place pour le fichier, son index et les images de pages : refus clair plutôt qu'un disque plein
+        free = shutil.disk_usage(settings.data_dir).free
+        if free < 2 * 1024 ** 3:
+            raise HTTPException(507, f"Espace disque insuffisant : il reste {free / 1024 ** 3:.1f} Go. "
+                                     "Libérez de la place (au moins 2 Go) avant d'importer.")
         for f in files:
             name = Path(f.filename or "document.pdf").name[:200]
             fd, tmp_name = tempfile.mkstemp(suffix=".upload", dir=settings.files_dir)
@@ -154,10 +189,10 @@ def create_app(start_workers: bool = True) -> FastAPI:
         return {"results": results}
 
     def _analyze(doc_id: str) -> str:
+        """Lance l'analyse : extraction, puis index sémantique et fiche en parallèle (voir services)."""
+        d = db.one("SELECT pages FROM documents WHERE id=?", (doc_id,))
         db.run("UPDATE documents SET status='en_attente', progress=0, message=NULL WHERE id=?", (doc_id,))
-        jid = queue.submit("ingest", {"doc_id": doc_id})
-        queue.submit("summary", {"doc_id": doc_id, "kind": "fiche"})
-        return jid
+        return queue.submit("ingest", {"doc_id": doc_id}, priority=services._size_priority(d["pages"] if d else 0))
 
     @app.get("/api/documents")
     def list_docs():
@@ -180,6 +215,8 @@ def create_app(start_workers: bool = True) -> FastAPI:
     @app.delete("/api/documents/{doc_id}")
     def delete_doc(doc_id: str):
         d = doc_or_404(doc_id)
+        # arrête les traitements de ce document : les autres documents en attente reprennent aussitôt
+        queue.cancel_doc(doc_id)
         with db.tx() as c:
             c.execute("DELETE FROM documents WHERE id=?", (doc_id,))   # cascade : pages, fragments, résumés, conversations
         services.doc_path(doc_id).unlink(missing_ok=True)
@@ -241,13 +278,19 @@ def create_app(start_workers: bool = True) -> FastAPI:
             raise HTTPException(400, "Type de résumé inconnu.")
         if not d["indexed"] and d["status"] not in ("en_attente", "indexation"):
             raise HTTPException(409, "Analysez d'abord le document.")
+        if not d["indexed"] and not d["texte_pret"]:
+            raise HTTPException(409, "Le texte du document est en cours d'extraction : réessayez dans un instant.")
         if req.force:
             db.run("DELETE FROM summaries WHERE doc_id=? AND kind=?", (doc_id, req.kind))
         elif db.one("SELECT 1 AS x FROM summaries WHERE doc_id=? AND kind=?", (doc_id, req.kind)):
             return {"detail": "Déjà disponible."}
         db.run("DELETE FROM jobs WHERE kind='summary' AND status='erreur' AND payload LIKE ?",
                (f'%"{doc_id}"%"{req.kind}"%',))
-        return {"job_id": queue.submit("summary", {"doc_id": doc_id, "kind": req.kind})}
+        if (j := queue.pending("summary", doc_id, f'"{req.kind}"')):
+            # résumé automatique déjà en file : la demande de l'utilisateur le fait passer devant
+            db.run("UPDATE jobs SET priority=1 WHERE id=? AND status='en_attente'", (j["id"],))
+            return {"job_id": j["id"]}
+        return {"job_id": queue.submit("summary", {"doc_id": doc_id, "kind": req.kind}, priority=1)}
 
     # ---------- Conversations ----------
     @app.get("/api/documents/{doc_id}/conversations")
@@ -290,7 +333,38 @@ def create_app(start_workers: bool = True) -> FastAPI:
     def sse(event: str, data) -> str:
         return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
+    def _detached(events):
+        """La réponse est calculée et enregistrée même si la page est fermée en cours de route :
+        la question ne reste jamais sans réponse dans l'historique."""
+        import queue as _queue
+        import threading as _threading
+        q: _queue.Queue = _queue.Queue()
+        end = object()
+
+        def run() -> None:
+            try:
+                for ev in events:
+                    q.put(ev)
+            except Exception as e:  # noqa: BLE001
+                log.error("Réponse interrompue : %s", e)
+            finally:
+                q.put(end)
+
+        _threading.Thread(target=run, name="reponse", daemon=True).start()
+
+        def relay():
+            while (item := q.get()) is not end:
+                yield item
+        return relay()
+
     def answer_stream(conv: dict, question: str):
+        llm.chat_started()
+        try:
+            yield from _answer_stream(conv, question)
+        finally:
+            llm.chat_finished()
+
+    def _answer_stream(conv: dict, question: str):
         t0 = time.time()
         doc = db.one("SELECT * FROM documents WHERE id=?", (conv["doc_id"],))
         # les messages vides (réponse interrompue) sont exclus : certains modèles les refusent dans l'historique
@@ -300,8 +374,10 @@ def create_app(start_workers: bool = True) -> FastAPI:
         meta: dict = {"sources": [], "flags": []}
         text = ""
         try:
-            if not doc or not doc["indexed"]:
-                text = "Ce document n'est pas encore analysé. Lancez l'analyse ou attendez sa fin."
+            if not doc or not (doc["indexed"] or doc["texte_pret"]):
+                text = ("Le texte de ce document est en cours d'extraction : posez votre question dans un instant."
+                        if doc and doc["status"] in ("en_attente", "indexation")
+                        else "Ce document n'est pas encore analysé. Lancez l'analyse ou attendez sa fin.")
                 yield sse("token", {"t": text})
             elif rag.wants_full_summary(question):
                 s = (db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='detaille'", (doc["id"],))
@@ -311,7 +387,8 @@ def create_app(start_workers: bool = True) -> FastAPI:
                     text = "Voici le résumé de l'ensemble du document :\n\n" + s["content"]
                     meta["mode"] = "resume"
                 else:
-                    queue.submit("summary", {"doc_id": doc["id"], "kind": "court"})
+                    if not queue.pending("summary", doc["id"], '"court"'):
+                        queue.submit("summary", {"doc_id": doc["id"], "kind": "court"}, priority=1)
                     text = ("Un résumé fiable du document entier demande de lire toutes ses pages. "
                             "Je le prépare : il apparaîtra dans l'onglet Résumés dans quelques instants.")
                     meta["mode"] = "resume_en_cours"
@@ -321,7 +398,12 @@ def create_app(start_workers: bool = True) -> FastAPI:
                 last_user = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
                 if last_user and len(question.split()) < 7:
                     query = f"{last_user}\n{question}"      # question de relance courte : garde le contexte
-                hits = retrieval.search(db, doc["id"], query, k=settings.top_k)
+                # petit contexte (serveur externe à 4 096 jetons) : moins d'extraits pour ne pas déborder
+                k = settings.top_k if providers.CURRENT["context"] >= 8000 else min(settings.top_k, 4)
+                hits = retrieval.search(db, doc["id"], query, k=k)
+                if not doc["indexed"]:
+                    # index sémantique en construction : recherche par mots-clés + vecteurs déjà calculés
+                    meta["index_partiel"] = round(100 * (doc["progress"] or 0))
                 meta["sources"] = [{"page": h.page_no, "section": h.section, "extrait": h.text[:400],
                                     "similarite": round(h.similarity, 3)} for h in hits]
                 yield sse("sources", meta["sources"])
@@ -360,7 +442,9 @@ def create_app(start_workers: bool = True) -> FastAPI:
             text = (text + "\n\n" if text else "") + f"Le moteur d'IA ne répond pas : {e}"
             yield sse("error", {"detail": str(e)})
         meta["duree_s"] = round(time.time() - t0, 1)
-        meta["modele"] = settings.llm_name
+        meta["modele"] = llm.model_name()
+        if providers.CURRENT["provider"] is not None:
+            meta["fournisseur"] = providers.CURRENT["provider"].nom
         if not text.strip():
             text = "Aucune réponse n'a été produite. Réessayez."
             meta["flags"].append("erreur")
@@ -384,7 +468,7 @@ def create_app(start_workers: bool = True) -> FastAPI:
         if conv["title"] == "Nouvelle conversation":
             db.run("UPDATE conversations SET title=? WHERE id=?", (q[:70] + ("…" if len(q) > 70 else ""), cid))
         db.log("question", {"conversation": cid})
-        return StreamingResponse(answer_stream(conv, q), media_type="text/event-stream",
+        return StreamingResponse(_detached(answer_stream(conv, q)), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.post("/api/conversations/{cid}/regenerate")
@@ -399,7 +483,7 @@ def create_app(start_workers: bool = True) -> FastAPI:
         last_q = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), None)
         if not last_q:
             raise HTTPException(400, "Aucune question à reprendre.")
-        return StreamingResponse(answer_stream(conv, last_q), media_type="text/event-stream",
+        return StreamingResponse(_detached(answer_stream(conv, last_q)), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/conversations/{cid}/export")
@@ -431,7 +515,8 @@ def create_app(start_workers: bool = True) -> FastAPI:
         if allowed is None:
             raise HTTPException(400, "Conversion inconnue.")
         if tool == "office_pdf" and not tv.office_available():
-            raise HTTPException(409, "LibreOffice n'est pas installé : relancez setup.cmd.")
+            raise HTTPException(409, "Conversion indisponible : LibreOffice n'est pas installé sur ce poste. "
+                                     + (settings.office_note or "") + " Les autres outils fonctionnent normalement.")
         data, total = [], 0
         for f in files:
             name = Path(f.filename or "fichier").name[:200]
@@ -466,7 +551,11 @@ def create_app(start_workers: bool = True) -> FastAPI:
     @app.get("/api/capabilities")
     def capabilities():
         from .tools import convert as tv, ocr
-        return {"office": tv.office_available(), "ocr": ocr.available()}
+        office = tv.office_available()
+        return {"office": office, "ocr": ocr.available(),
+                "office_note": "" if office else (settings.office_note or "LibreOffice n'a pas été trouvé sur ce poste."),
+                "systeme": {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux"),
+                "max_upload_mb": settings.max_upload_mb, "max_pages": settings.max_pages, "version": __version__}
 
     @app.get("/api/documents/{doc_id}/pages-info")
     def pages_info(doc_id: str):
@@ -541,20 +630,107 @@ def create_app(start_workers: bool = True) -> FastAPI:
 
     @app.get("/api/status")
     def status():
+        from .tools import convert as tv
         counts = {r["status"]: r["n"] for r in db.all("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status")}
         size = sum(f.stat().st_size for f in settings.data_dir.rglob("*") if f.is_file())
         stats = db.one("SELECT COUNT(*) AS documents, COALESCE(SUM(pages),0) AS pages, "
                        "COALESCE(SUM(indexed),0) AS analyses FROM documents")
         return {
             "version": __version__,
-            "llm": {"ok": llm.health(settings.llm_base), "modele": settings.llm_name or llm.model_name(),
-                    "contexte": settings.llm_ctx, "couches_gpu": settings.llm_gpu_layers},
+            "llm": _llm_status(),
             "embeddings": {"ok": llm.health(settings.embed_base)},
             "profil": settings.profile, "gpu": settings.gpu_name or None,
+            "office": {"ok": tv.office_available(), "note": settings.office_note},
             "taches": counts, "donnees_octets": size, "dossier_donnees": str(settings.data_dir),
             "statistiques": stats,
-            "reseau": "Accès limité à ce poste (127.0.0.1). Aucun service extérieur n'est contacté.",
+            "reseau": "Accès limité à ce poste (127.0.0.1). Aucun service extérieur n'est contacté, sauf pour "
+                      "télécharger un modèle quand vous le demandez (aucun document n'est envoyé).",
         }
+
+    def _llm_status() -> dict:
+        act = model_service.status(db)
+        p = providers.CURRENT["provider"]
+        integre = p is None or p.kind == "integre"
+        reachable = llm.health(settings.llm_base) if integre else p.available()
+        return {"ok": bool(reachable) and act["etat"] == "pret", "modele": act["nom"] or llm.model_name(),
+                "fournisseur": act["provider_nom"], "etat": act["etat"], "contexte": act["contexte"],
+                "couches_gpu": engine.gpu_layers if integre and engine.managed else None}
+
+    # ---------- Modèles d'IA ----------
+    @app.get("/api/models")
+    def models(fresh: bool = False):
+        hw = catalog.hardware()
+        rec = catalog.recommended(hw)
+        provs = model_service.inventory(db, fresh=fresh)
+        builtin_files = {m["id"] for p in provs if p["kind"] == "integre" for m in p["installes"]}
+        cat = []
+        for e in catalog.catalog():
+            cat.append({k: v for k, v in e.items() if k != "sha256"} | {
+                "installe": e["fichier"] in builtin_files, "memoire_go": catalog.need_go(e),
+                "evaluation": catalog.evaluate(e, hw), "recommande": e["id"] == rec})
+        return {"actif": model_service.status(db), "materiel": hw, "fournisseurs": provs, "catalogue": cat,
+                "telechargements": model_service.downloads(db), "disque_libre_go": catalog.disk_free_go()}
+
+    @app.get("/api/models/active")
+    def models_active():
+        return model_service.status(db)
+
+    @app.post("/api/models/active")
+    def models_switch(req: ActiveReq):
+        try:
+            return model_service.switch(db, req.provider, req.model)
+        except KeyError:
+            raise HTTPException(404, "Fournisseur inconnu.")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except RuntimeError as e:
+            raise HTTPException(409, str(e))
+
+    @app.post("/api/models/download")
+    def models_download(req: DownloadReq):
+        try:
+            jid = model_service.start_download(db, queue, req.provider, req.catalogue, req.model)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        return {"job_id": jid}
+
+    @app.post("/api/models/downloads/{jid}/cancel")
+    def models_cancel(jid: str):
+        try:
+            model_service.cancel_download(db, jid)
+        except KeyError:
+            raise HTTPException(404, "Téléchargement introuvable.")
+        return {"ok": True}
+
+    @app.post("/api/models/providers")
+    def providers_add(req: ProviderReq):
+        try:
+            item = providers.add_custom(db, req.nom, req.url)
+        except (ValueError, llm.LlmUnavailable) as e:
+            raise HTTPException(400, str(e))
+        model_service.invalidate()
+        return item
+
+    @app.delete("/api/models/providers/{pid}")
+    def providers_remove(pid: str):
+        if not pid.startswith("autre-"):
+            raise HTTPException(400, "Seuls les serveurs ajoutés à la main peuvent être retirés.")
+        cur = providers.CURRENT["provider"]
+        if cur is not None and cur.id == pid:
+            raise HTTPException(400, "Ce serveur fournit le modèle utilisé actuellement : changez de modèle d'abord.")
+        providers.remove_custom(db, pid)
+        model_service.invalidate()
+        return {"ok": True}
+
+    @app.delete("/api/models/{provider}/{model:path}")
+    def models_delete(provider: str, model: str):
+        try:
+            model_service.delete(db, provider, model)
+        except KeyError:
+            raise HTTPException(404, "Modèle introuvable.")
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True}
 
     @app.get("/api/journal")
     def journal():

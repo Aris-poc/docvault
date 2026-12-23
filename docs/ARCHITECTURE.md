@@ -27,7 +27,7 @@ Tous les composants n'écoutent que sur `127.0.0.1`.
 
 ## Parcours d'un document importé
 
-1. **Contrôle** : signature `%PDF`, lisibilité (PDFium), taille (200 Mo) et nombre de pages (2 000) ; doublons détectés par SHA-256.
+1. **Contrôle** : signature `%PDF`, lisibilité (PDFium), taille (400 Mo) et nombre de pages (4 000), espace disque (2 Go libres au moins) ; doublons détectés par SHA-256.
    Un PDF protégé est accepté mais non analysé tant qu'il n'est pas déverrouillé.
 2. **Texte** : extraction page par page (PDFium). Les pages sans texte passent par l'OCR (OnnxTR).
 3. **Découpage** : passages d'environ 1 400 caractères avec chevauchement, **sans jamais franchir une page**, chacun avec son titre de section.
@@ -51,6 +51,51 @@ Chaque étape saute le travail déjà fait : une analyse interrompue reprend où
    - une réponse vide est traitée comme une erreur.
 5. **Affichage** en Markdown sans HTML ni image distante.
 
+## Analyse des documents en parallèle
+
+```
+Import ─► extraction (texte, OCR, fragments)  ── 2 à 3 documents à la fois
+              │  le document devient interrogeable (recherche par mots-clés)
+              ├─► index sémantique (bge-m3)    ── 2 à 3 documents à la fois ─► « Prêt »
+              └─► fiche (modèle de langage)    ── une à la fois, par priorité
+```
+
+| Règle | Effet |
+|---|---|
+| Priorité par taille (≤ 30 pages, ≤ 300, au-delà) | Un petit document passe avant un gros dans chaque étape |
+| Demandes de l'utilisateur en priorité 1, fiches automatiques après | Un résumé demandé passe devant les fiches automatiques |
+| Mise en pause (`JobYield`) entre deux lectures | Une fiche longue cède sa place sans perdre ses notes |
+| Préemption par le chat (`LlmPreempted`) | Une question interrompt la rédaction d'un résumé, qui recommence ensuite |
+| Annulation (`JobCancelled`) au point de contrôle suivant | Supprimer un document arrête ses tâches et libère la file |
+| Fermeture de DocVault | Les tâches interrompues repassent en attente et reprennent au démarrage |
+| Fiche et résumé court d'un long document | 8 lectures au plus (début, fin, extraits répartis), mention ajoutée au résumé |
+
+Mesure sur un processeur à 2 cœurs : traiter plusieurs fragments à la fois dans le moteur d'embeddings n'apporte rien
+(117 s contre 127 s pour 96 fragments) ; ce n'est activé que sur carte graphique.
+
+## Modèles et fournisseurs
+
+```
+Chat ──► llm.chat_stream ──► fournisseur du modèle actif
+                               ├── intégré  : llama-server lancé par DocVault (fichiers GGUF de models/)
+                               ├── Ollama   : /api/chat (contexte imposé à 8 192 jetons)
+                               ├── LM Studio: /v1/chat/completions (modèle chargé à la demande)
+                               └── autre    : /v1/chat/completions (vLLM, LocalAI, Jan…)
+Recherche ──► llm.embed ──► toujours le moteur intégré (bge-m3) : les index des documents en dépendent
+```
+
+- **Modèle actif** : enregistré en base (`meta.modele_actif`), rechargé au démarrage. Les conversations sont en base et
+  renvoyées au modèle à chaque question : changer de modèle ne perd rien.
+- **Changement à chaud** (`engine.py`) : DocVault attend la fin d'une réponse en cours, arrête le `llama-server`, le relance
+  avec le nouveau fichier (avec repli progressif sur moins de couches GPU), et revient au modèle précédent en cas d'échec.
+  Passer à Ollama ou LM Studio arrête le moteur intégré pour libérer la mémoire.
+- **Catalogue** (`scripts/models.json`) : fichier, taille, empreinte SHA-256, licence, paramètres totaux et actifs,
+  contexte. `catalog.py` estime la mémoire nécessaire (fichier + cache de contexte + marge) et la compare à la carte
+  graphique (moins 0,5 Go), à la mémoire unifiée d'un Mac (70 %) ou à la mémoire vive (moins 3,5 Go pour le système et
+  DocVault).
+- **Téléchargement** (`model_service.py`) : file « reseau », reprise par en-tête `Range`, fichier `.part` renommé seulement
+  après vérification de l'empreinte, contrôle de l'espace disque avant de commencer.
+
 ## Choix techniques et raisons
 
 Trois critères : fonctionner sans Internet ni droits administrateur, n'utiliser que des logiciels libres sous licence
@@ -61,14 +106,15 @@ permissive, et pouvoir évoluer vers une version serveur.
 | Installation | uv + Python dans le dossier du projet | Une commande, aucun droit administrateur, désinstallation par suppression du dossier | Docker Desktop : installation séparée, WSL2, licence payante dans les grandes entreprises |
 | Interface | Application web locale (React, TypeScript, Tailwind), livrée compilée | Rien à installer ; même code pour une future version serveur | Electron : plus lourd sans bénéfice |
 | Application | Python, FastAPI | Meilleur écosystème PDF et IA ; API documentée automatiquement | — |
-| Moteur d'IA | llama.cpp (`llama-server`) | Binaire natif Windows ; CUDA, Vulkan ou processeur ; modèles GGUF compressés | Ollama : installation séparée ; vLLM : serveurs Linux |
-| Modèle | Ministral 3 ou Gemma 4 selon la carte graphique | Licence Apache 2.0, bon français ; choix automatique du plus grand modèle qui tient en mémoire | Llama : licence spécifique |
+| Moteur d'IA | llama.cpp (`llama-server`) | Binaire natif Windows, Linux et macOS ; CUDA, Vulkan, Metal (Mac Apple Silicon) ou processeur ; modèles GGUF compressés | Ollama : installation séparée ; vLLM : serveurs Linux |
+| Modèle | Ministral 3 ou Gemma 4 selon la carte graphique, puis au choix de l'utilisateur | Licence Apache 2.0, bon français ; installé automatiquement selon la mémoire ; catalogue de 9 modèles libres téléchargeables à la demande | Llama : licence spécifique |
+| Fournisseurs | Moteur intégré, Ollama, LM Studio, serveur compatible OpenAI | L'utilisateur garde ses outils ; mêmes contrôles de citations quel que soit le fournisseur ; adresse locale obligatoire | Services en ligne : contraires au principe on-premise |
 | Recherche | FTS5 + bge-m3, fusion RRF | Mots-clés pour les chiffres et références exacts, sens pour les reformulations ; bge-m3 multilingue (MIT) | Recherche par le sens seule |
 | Données | SQLite (WAL) | Un fichier, aucune administration, suppression en cascade dans une transaction | PostgreSQL : prévu pour la version serveur |
-| Tâches | File persistante dans SQLite, deux files | Pas de blocage de l'interface, reprise après fermeture ; les outils PDF n'attendent pas derrière une analyse | File en mémoire |
+| Tâches | File persistante dans SQLite, en parallèle : extraction, indexation, résumés, outils PDF, téléchargements ; priorités, mise en pause, annulation | Pas de blocage de l'interface, reprise après fermeture ; les outils PDF n'attendent pas derrière une analyse | File en mémoire |
 | OCR | OnnxTR (db_mobilenet_v3_large + crnn_mobilenet_v3_large, 34 Mo) | Apache 2.0, accents et « € » reconnus, rien à installer | Tesseract : installeur avec droits administrateur |
 | Outils PDF | pypdf, pikepdf, PDFium, reportlab, pdfplumber | Licences permissives ; PDFium n'exécute jamais le JavaScript d'un PDF | PyMuPDF, Ghostscript : AGPL |
-| Conversions | LibreOffice extrait avec lessmsi | Fidèle pour Word, Excel, PowerPoint ; MPL ; sans installation | Microsoft Office : licence et installation |
+| Conversions | LibreOffice, extrait sans installation (lessmsi sous Windows, paquets .deb lus par le script sous Linux, image .dmg sous macOS) | Fidèle pour Word, Excel, PowerPoint ; MPL ; facultatif : ignoré sur un poste de moins de 8 Go de RAM ou de 3 Go libres, ce que l'application signale | Microsoft Office : licence et installation |
 | Signature | pyHanko (PAdES) | Signature reconnue par les lecteurs PDF, certificat de l'utilisateur | — |
 
 ## Sécurité
@@ -93,7 +139,7 @@ permissive, et pouvoir évoluer vers une version serveur.
 | `outputs/` | Résultats des outils |
 | `cache/` | Images des pages |
 | `logs/` | Journaux de l'application et des moteurs |
-| `config.json` | Configuration écrite par `setup.cmd` |
+| `config.json` | Configuration écrite par `setup.cmd` ou `setup.sh` (dont `office_note` : raison de l'absence de LibreOffice) |
 | `secret.key` | Clé du lien d'accès |
 
 Tables principales : `documents`, `pages`, `chunks` (+ `chunks_fts`), `summary_parts`, `summaries`, `conversations`,
@@ -121,6 +167,11 @@ Préfixe `/api`, documentation interactive à `/api/docs` une fois connecté.
 | GET | `/operations`, `/operations/{id}/download` | Historique, résultat |
 | POST | `/operations/{id}/import` | Ajouter un résultat aux documents |
 | GET | `/jobs/{id}`, `/status`, `/capabilities`, `/journal` | Suivi |
+| GET | `/models` | Matériel, fournisseurs et modèles installés, catalogue évalué pour ce poste, téléchargements |
+| GET, POST | `/models/active` | Modèle actif ; changement (`provider`, `model`) |
+| POST | `/models/download`, `/models/downloads/{id}/cancel` | Télécharger (`catalogue` pour le moteur intégré, `model` pour Ollama), annuler |
+| DELETE | `/models/{fournisseur}/{modèle}` | Supprimer un modèle (sauf le modèle actif) |
+| POST, DELETE | `/models/providers`, `/models/providers/{id}` | Ajouter ou retirer un serveur local compatible OpenAI |
 
 Outils de `/pdf/{outil}` : `fusionner`, `diviser`, `extraire`, `supprimer`, `pivoter`, `reorganiser`, `compresser`, `ocr`,
 `pdf_word`, `pdf_excel`, `pdf_powerpoint`, `pdf_images`, `tableaux_excel`, `tableaux_csv`, `extraire_texte`,
