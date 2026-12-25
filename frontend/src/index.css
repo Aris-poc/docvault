@@ -1,30 +1,50 @@
 @import "tailwindcss";
+@import "@fontsource-variable/instrument-sans/wght.css";
 
+/* DocVault — un coffre de documents : encre marine, sarcelle, papier froid.
+   Les documents d'une conversation sont des onglets de classeur colorés (tab-1 … tab-8). */
 @theme {
   --color-brand: #0f7a70;
   --color-brand-dark: #0a5c54;
-  --color-brand-soft: #e2f3f0;
+  --color-brand-soft: #e3f2ef;
   --color-ink: #13284a;
-  --color-muted: #5f6470;
-  --color-line: #e4e6eb;
-  --color-canvas: #f6f7f9;
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-ink-soft: #2a3f63;
+  --color-muted: #5b6577;
+  --color-line: #dde3ea;
+  --color-canvas: #f4f6f8;
+  --font-sans: "Instrument Sans Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --shadow-card: 0 1px 2px rgb(19 40 74 / 0.05), 0 1px 1px rgb(19 40 74 / 0.03);
+  --shadow-pop: 0 12px 32px -8px rgb(19 40 74 / 0.22), 0 2px 6px rgb(19 40 74 / 0.08);
+}
+
+:root {
+  --color-tab-1: #0f7a70;
+  --color-tab-2: #3d5bd9;
+  --color-tab-3: #b26a00;
+  --color-tab-4: #c0366b;
+  --color-tab-5: #0b7fae;
+  --color-tab-6: #7a4fd1;
+  --color-tab-7: #5f7d1a;
+  --color-tab-8: #6b7280;
 }
 
 html, body, #root { height: 100%; }
-body { background: var(--color-canvas); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+body { background: var(--color-canvas); color: var(--color-ink); -webkit-font-smoothing: antialiased;
+  font-feature-settings: "tnum" 1; letter-spacing: -0.003em; }
+h1, h2, h3 { letter-spacing: -0.015em; }
 
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 
-@utility btn { @apply inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
-@utility btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
-@utility btn-ghost { @apply btn text-ink hover:bg-black/5; }
-@utility btn-outline { @apply btn border border-line bg-white hover:bg-canvas; }
-@utility card { @apply rounded-xl border border-line bg-white; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-[10px] px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-brand text-white shadow-[inset_0_-1px_0_rgb(0_0_0/0.15)] hover:bg-brand-dark; }
+@utility btn-ghost { @apply btn text-ink hover:bg-ink/6; }
+@utility btn-outline { @apply btn border border-line bg-white hover:border-ink/25 hover:bg-canvas; }
+@utility card { @apply rounded-2xl border border-line bg-white shadow-card; }
+@utility panel { @apply rounded-xl border border-line bg-white; }
 @utility input { @apply w-full rounded-lg border border-line bg-white px-3 py-2 text-[15px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/15; }
 @utility label { @apply mb-1 block text-sm font-semibold; }
 
-.prose-docvault { font-size: 15px; line-height: 1.6; }
+.prose-docvault { font-size: 15.5px; line-height: 1.62; max-width: 72ch; }
 .prose-docvault p { margin: 0 0 .65em; }
 .prose-docvault ul, .prose-docvault ol { margin: 0 0 .65em; padding-left: 1.3em; }
 .prose-docvault ul { list-style: disc; }
@@ -38,3 +58,12 @@ body { background: var(--color-canvas); color: var(--color-ink); -webkit-font-sm
 .prose-docvault > :last-child { margin-bottom: 0; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Onglet de classeur : étiquette D1, D2… d'un document dans une conversation */
+.doc-tab { position: relative; display: inline-flex; align-items: center; gap: .4rem; border-radius: 9px 9px 0 0;
+  padding: .32rem .7rem .34rem; font-size: 12.5px; font-weight: 600; color: white; line-height: 1.1; }
+.doc-cite { display: inline-flex; align-items: center; gap: .3rem; margin: 0 .1rem; vertical-align: baseline;
+  border-radius: 6px; padding: 0 .4rem 0 0; font-size: 12.5px; font-weight: 600; line-height: 1.55;
+  background: color-mix(in srgb, var(--tab) 11%, white); color: color-mix(in srgb, var(--tab) 80%, black); }
+.doc-cite b { border-radius: 6px 0 0 6px; background: var(--tab); color: white; padding: 0 .32rem; font-weight: 700; }
+.doc-cite:hover { background: var(--tab); color: white; }

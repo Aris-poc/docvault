@@ -1,6 +1,6 @@
-# Plan de tests et résultats (version 0.6)
+# Plan de tests et résultats (version 0.7)
 
-## 1. Tests automatiques — `uv run pytest` (62 tests)
+## 1. Tests automatiques — `uv run pytest` (66 tests)
 
 | Fichier | Ce qui est vérifié |
 |---|---|
@@ -8,6 +8,7 @@
 | `tests/test_rag.py` | Passages limités à une page avec section ; retrait des pages inventées ; citations en plage et formes variées (`[p. 2, p. 3]`, `(p. 4)`) ; réponse « absente » ; détection d'injection ; balises non falsifiables ; **correction d'une page erronée d'après les chiffres ou les mots** ; **signalement d'un montant calculé absent du document** ; retrait d'une interprétation non demandée |
 | `tests/test_tools.py` | Compression (photo : poids divisé par plus de 2, texte intact) ; mot de passe, mauvais mot de passe refusé, déverrouillage, restrictions ; métadonnées écrites puis effacées ; filigrane sur les pages choisies ; signature visuelle visible ; **signature électronique validée cryptographiquement** ; éditeur : position exacte des éléments, **y compris sur une page pivotée**, texte accentué et « € », 4 types d'annotations, numéros de page, en-tête, recadrage ; **OCR** d'un scan ; Word et HTML → PDF ; images ↔ PDF ; PDF → Excel (nombres convertis), CSV, Word (titres, tableau), PowerPoint (notes), texte ; extraction d'images |
 | `tests/test_api.py` | Accès refusé sans lien (401), lien invalide, autre nom de domaine, autre origine (403) ; import, doublon, fichier invalide ; indexation et fiche automatiques ; question en flux SSE avec citation contrôlée ; suppression en cascade (passages et index plein texte compris) ; outils via la file de tâches ; **aucun mot de passe en base ni dans l'historique** ; import puis déverrouillage d'un PDF protégé ; conversion par dépôt de fichiers ; refus d'un format interdit ; éditeur via l'API ; **analyse IA d'un PDF scanné grâce à l'OCR** ; **réponse vide du modèle traitée comme une erreur** ; **analyse relançable après une panne du moteur d'IA** |
+| `tests/test_multi.py` | Conversation sur deux documents : passages et citations de chacun, citation d'un document inexistant retirée, montant calculé signalé ; liste et export (noms des fichiers) ; étiquettes stables après retrait et ajout ; refus d'une liste vide ou d'un document inconnu ; suppression des documents (conversation conservée puis supprimée) ; résumé de chaque document ; normalisation, rattachement et correction des citations |
 | `tests/test_setup_unix.py` | Aide à `setup.sh` : choix de l'archive llama.cpp (CUDA, Vulkan, processeur, Mac) en sautant une release sans binaires ; archive introuvable ; extraction des paquets `.deb` de LibreOffice sans `dpkg` (liens hors du dossier ignorés) ; écriture de la raison de l'absence de LibreOffice dans `config.json` |
 | `tests/test_models.py` | Estimation de compatibilité selon le matériel (processeur 8 Go, carte de 4 Go, Mac 32 Go) et modèle recommandé ; catalogue complet (empreintes, licences) ; page Modèles (fournisseurs, installés, catalogue) ; **changement Ollama → serveur compatible OpenAI dans la même conversation, historique conservé**, modèle noté par réponse, choix conservé pour le démarrage suivant ; refus d'une adresse non locale, d'un modèle absent, d'un fournisseur éteint ; téléchargement Ollama et suppression ; **téléchargement intégré avec reprise** (`Range`), empreinte vérifiée, fichier corrompu rejeté ; suppression d'un modèle (pas du modèle actif) ; **génération abandonnée qui rend le modèle** |
 | `tests/test_parallel.py` | Un petit document prêt pendant qu'un gros s'indexe ; gros document interrogeable avant la fin de son index ; suppression de documents en cours d'analyse (tâches annulées, file libérée) ; fiche d'un long document limitée à 8 lectures, lecture complète pour le détaillé ; priorité d'un résumé demandé ; mise en pause d'une tâche longue au profit d'une urgente ; reprise après fermeture ; question du chat qui interrompt un résumé |
@@ -115,6 +116,21 @@ Parcours automatisé dans Chrome sur l'installation de test, en comptant toute f
 | Suppression d'un document | liste à jour, ne réapparaît pas au rafraîchissement automatique |
 | Suppression d'une conversation (confirmation nouvelle) | sélecteur à jour, conversation supprimée en base |
 | Fenêtres natives du navigateur / erreurs JavaScript | aucune / aucune |
+
+## 6 bis. Plusieurs documents, essai réel (version 0.7)
+
+Installation de test Linux, Gemma 4 E2B sur processeur à 2 cœurs, trois documents fictifs d'un achat immobilier
+(PV d'assemblée de 4 pages encore en cours d'indexation, devis, contrat d'assurance) :
+
+| Question | Résultat vérifié dans les PDF |
+|---|---|
+| « Quels travaux sont prévus et quels montants sont indiqués ? » (270 s) | ravalement 126 000 € TTC, ascenseur 85 000 € reporté, diagnostic 4 800 € [D1, p. 3] ; postes du devis et total 11 033 € TTC [D2, p. 1] ; aucune citation retirée ni nombre non trouvé |
+| « Les dégâts des eaux sont-ils couverts, y a-t-il des travaux de plomberie ? » (108 s) | garantie dégâts des eaux [D3, p. 1] ; plomberie : « n'apparaît pas dans les documents » (exact) |
+| Depuis l'interface : prix de l'offre et prime d'assurance (56 s) | prix non renseigné dans l'offre (exact : champ à compléter) [D2, p. 1] ; prime 312 € TTC [D1, p. 1] |
+
+Parcours dans Chrome : sélection de deux documents puis « Interroger ensemble », onglets D1/D2, citations cliquables
+(11) ouvrant la bonne page, ajout d'un document (D4) puis retrait, nouvelle conversation créée à la première question,
+réponse en direct, affichage mobile (390 px) ; aucune erreur JavaScript.
 
 ## 7. Interface (Chrome, 1440 × 900)
 

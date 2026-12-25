@@ -142,7 +142,7 @@ permissive, et pouvoir évoluer vers une version serveur.
 | `config.json` | Configuration écrite par `setup.cmd` ou `setup.sh` (dont `office_note` : raison de l'absence de LibreOffice) |
 | `secret.key` | Clé du lien d'accès |
 
-Tables principales : `documents`, `pages`, `chunks` (+ `chunks_fts`), `summary_parts`, `summaries`, `conversations`,
+Tables principales : `documents`, `pages`, `chunks` (+ `chunks_fts`), `summary_parts`, `summaries`, `conversations` (+ `conversation_docs` pour les conversations multi-documents),
 `messages`, `jobs`, `operations`, `journal`. Tout ce qui dépend d'un document est supprimé en cascade avec lui.
 
 ## API
@@ -161,6 +161,8 @@ Préfixe `/api`, documentation interactive à `/api/docs` une fois connecté.
 | GET, POST | `/documents/{id}/conversations` | Conversations |
 | POST | `/conversations/{id}/ask`, `/conversations/{id}/regenerate` | Question ou régénération, flux SSE `sources`, `token`, `final`, `error` |
 | GET | `/conversations/{id}/export` | Export Markdown |
+| GET, POST | `/conversations` | Conversations sur plusieurs documents (`{"doc_ids": [...]}`, 20 au plus) |
+| PUT | `/conversations/{id}/documents` | Documents d'une conversation multi-documents (étiquettes D1, D2… stables) |
 | POST | `/pdf/{outil}` | Outils sur des documents (`doc_ids`, `params`) |
 | POST | `/convert/{office_pdf, images_pdf}` | Conversion de fichiers déposés |
 | POST | `/pdf-signature` | Signature électronique (certificat en multipart) |
@@ -183,3 +185,13 @@ Outils de `/pdf/{outil}` : `fusionner`, `diviser`, `extraire`, `supprimer`, `piv
 Les points d'extension sont isolés : `db.py` (SQLite → PostgreSQL + pgvector), `jobs.py` (→ Celery), `llm.py`
 (llama-server → vLLM, même API compatible OpenAI), `app.py` (lien local → comptes, rôles et espaces ; le filtrage par
 espace s'ajoutera dans `retrieval.search`, avant la recherche).
+
+## Questions sur plusieurs documents (0.7)
+
+Une conversation multi-documents a `doc_id` vide et ses documents dans `conversation_docs` (position = étiquette D1,
+D2…, jamais réattribuée). Pour chaque question : la question est vectorisée une fois, chaque document est interrogé avec
+la recherche hybride habituelle (3 ou 4 passages chacun, seuil de pertinence), puis les passages sont pris à tour de rôle
+dans les documents les plus pertinents, jusqu'à 10 (5 avec un petit contexte). Les extraits sont balisés
+`<extrait doc="D2" page="4">` ; le modèle cite `[D2, p. 4]`. Les citations sont normalisées (formes variées tolérées),
+vérifiées contre les passages lus, corrigées page par page d'après le texte du bon document, et les nombres absents de
+tous les documents sont signalés.

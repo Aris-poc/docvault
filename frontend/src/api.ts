@@ -30,13 +30,13 @@ export type SummaryItem = {
   job?: Job;
 };
 
-export type Source = { page: number; section: string | null; extrait: string; similarite: number };
+export type Source = { page: number; section: string | null; extrait: string; similarite: number; doc?: string; doc_id?: string };
 
 export type MessageMeta = {
   sources?: Source[];
   pages_citees?: number[];
-  pages_invalides?: number[];
-  corrections?: { de: number; vers: number }[];
+  pages_invalides?: (number | string)[];
+  corrections?: { de: number; vers: number; doc?: string }[];
   chiffres_non_trouves?: string[];
   absent?: boolean;
   flags?: string[];
@@ -44,10 +44,19 @@ export type MessageMeta = {
   modele?: string;
   fournisseur?: string;
   mode?: string;
+  multi?: boolean;
+  citations?: { doc: string; page: number }[];
+  documents_cites?: string[];
+  documents_en_attente?: string[];
+  index_partiel?: number;
 };
 
 export type Message = { id: string; role: "user" | "assistant"; content: string; meta: MessageMeta | null; created_at: number };
-export type Conversation = { id: string; doc_id: string; title: string; created_at: number; updated_at: number; messages?: Message[] };
+export type ConvDoc = { id: string; name: string; label: string; position: number; pages: number; status: Doc["status"]; indexed: number; texte_pret: number; progress: number };
+export type Conversation = {
+  id: string; doc_id: string | null; title: string; created_at: number; updated_at: number; messages?: Message[];
+  multi?: boolean; documents?: ConvDoc[];
+};
 
 export type Operation = {
   id: string;
@@ -171,6 +180,13 @@ export const api = {
       credentials: "same-origin",
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+    }).then((r) => handle<T>(r)),
+  put: <T>(url: string, body: unknown) =>
+    fetch(url, {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
     }).then((r) => handle<T>(r)),
   del: <T>(url: string) => fetch(url, { method: "DELETE", credentials: "same-origin" }).then((r) => handle<T>(r)),
 };

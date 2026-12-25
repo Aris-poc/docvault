@@ -6,6 +6,8 @@ Tout fonctionne **sur votre ordinateur** : aucun document, aucune question et au
 
 DocVault est un outil personnel : chacun l'installe sur son poste pour ses propres besoins.
 
+Version actuelle : **0.6.3** (voir l'[historique des versions](CHANGELOG.md)).
+
 ## En bref
 
 | | |
@@ -13,6 +15,7 @@ DocVault est un outil personnel : chacun l'installe sur son poste pour ses propr
 | **Assistant IA** | Questions en langage naturel sur un PDF ; chaque réponse **cite ses pages**, un clic affiche la page |
 | **Résumés** | Fiche d'identité automatique (type, sujet, dates, montants), résumé court, détaillé, points clés |
 | **Documents scannés** | Lus automatiquement par reconnaissance de caractères (OCR) |
+| **Gros volumes** | Jusqu'à 400 Mo et 4 000 pages par PDF ; plusieurs documents analysés en parallèle ; un document est interrogeable quelques secondes après son import, avant la fin de son indexation |
 | **Outils PDF** | Fusionner, diviser, compresser, convertir (Word, Excel, PowerPoint, images), protéger, signer, éditer, extraire des tableaux |
 | **Modèles au choix** | Changement de modèle en un clic dans le chat, sans perdre la conversation ; moteur intégré, **Ollama**, **LM Studio** ou autre serveur local ; catalogue de modèles libres classés selon la puissance du poste, téléchargés à la demande |
 | **Confidentialité** | 100 % local, accessible uniquement depuis ce poste, mots de passe jamais enregistrés ; Internet ne sert qu'à télécharger un modèle, à votre demande |
@@ -64,7 +67,12 @@ Minimum conseillé : 16 Go de mémoire vive et un SSD. Une carte graphique accé
 ## Limites à connaître
 
 - Un petit modèle peut se tromper sur un chiffre ou une page. DocVault le signale le plus souvent, mais **vérifiez toujours les pages citées**.
-- Les questions portent sur un document à la fois.
+- Questions sur plusieurs documents : DocVault prend quelques passages dans chaque document (jusqu'à 10 en tout). Pour
+  20 documents, une question précise donne de meilleurs résultats qu'une question très large.
+- Pour un long document, la fiche et le résumé court s'appuient sur des extraits répartis dans tout le document (c'est
+  indiqué) ; l'assistant, lui, cherche dans toutes les pages.
+- Sans carte graphique, l'indexation complète d'un très gros document est longue (environ 1 s par fragment sur un
+  processeur modeste, soit plusieurs heures pour 4 000 pages) ; le document reste interrogeable pendant ce temps.
 - PDF → Word reprend le texte et la structure, pas la mise en page exacte.
 - L'outil « Masquer » couvre une zone en blanc ; le texte d'origine reste dans le fichier : ce n'est pas une anonymisation.
 
@@ -72,13 +80,19 @@ Minimum conseillé : 16 Go de mémoire vive et un SSD. Une carte graphique accé
 
 | Lot | Contenu | État |
 |---|---|---|
-| 0 et 1 | Installation, assistant IA cité, résumés, outils PDF de base | Livré |
-| 3 | Conversions, compression, OCR, protection, signature, éditeur | Livré |
-| 2 | Bibliothèque et questions sur plusieurs documents | À venir |
+| 0 et 1 | Installation en une commande, assistant IA avec pages citées et vérifiées, résumés, outils PDF de base | Livré (0.1) |
+| 3 | Conversions, compression, OCR, protection, signatures, éditeur PDF | Livré (0.2) |
+| — | Installation Linux et macOS ; LibreOffice facultatif sur les postes modestes | Livré (0.4) ; macOS non testé |
+| — | Choix du modèle en un clic, Ollama, LM Studio et serveurs compatibles OpenAI, catalogue et téléchargement à la demande | Livré (0.5) |
+| — | Analyses en parallèle, priorités, documents interrogeables plus tôt, 400 Mo et 4 000 pages | Livré (0.6) |
+| 2 | Questions sur plusieurs documents à la fois, citations par document et par page | Livré (0.7) |
 | 4 | Comparaison de documents et de versions | À venir |
 | 5 | Génération de documents (comptes rendus, QCM, fiches) | À venir |
 | 6 | Mises à jour hors ligne, rétention des données | À venir |
 | 7 | Version serveur multi-utilisateur | À venir |
+
+Reste à valider sur du matériel réel : macOS, Ollama et LM Studio en conditions réelles, indexation sur carte graphique
+(NVIDIA, AMD/Intel via Vulkan), installation Windows des dernières versions. Le détail est dans [docs/TESTS.md](docs/TESTS.md).
 
 ## Pour les développeurs
 
@@ -87,7 +101,7 @@ backend/docvault/        API FastAPI, file de tâches, RAG, lanceur (python -m d
 backend/docvault/tools/  conversions, compression, OCR, protection, édition
 frontend/src/            interface React + TypeScript + Tailwind (frontend/dist/ est livré compilé)
 scripts/                 installation Windows (setup.ps1), aide à setup.sh (setup_unix.py), modèles (models.json), test réel (e2e_reel.py)
-tests/                   tests automatiques (pytest)
+tests/                   tests automatiques (pytest), faux serveurs Ollama / OpenAI / Hugging Face
 docs/                    documentation
 ```
 

@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS summaries (
 
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
-    doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    doc_id TEXT REFERENCES documents(id) ON DELETE CASCADE,   -- NULL : conversation sur plusieurs documents
     title TEXT NOT NULL,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
@@ -152,6 +152,29 @@ class Database:
             # texte extrait et découpé : le document peut être interrogé (recherche par mots-clés)
             c.execute("ALTER TABLE documents ADD COLUMN texte_pret INTEGER NOT NULL DEFAULT 0")
             c.execute("UPDATE documents SET texte_pret=1 WHERE indexed=1 OR id IN (SELECT DISTINCT doc_id FROM chunks)")
+        # conversations sur plusieurs documents (0.7) : doc_id devient facultatif, liste des documents à part
+        notnull = [r[3] for r in c.execute("PRAGMA table_info(conversations)") if r[1] == "doc_id"]
+        if notnull and notnull[0]:
+            c.execute("PRAGMA foreign_keys=OFF")
+            c.executescript("""
+                CREATE TABLE conversations_v7 (
+                    id TEXT PRIMARY KEY,
+                    doc_id TEXT REFERENCES documents(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                INSERT INTO conversations_v7 SELECT id, doc_id, title, created_at, updated_at FROM conversations;
+                DROP TABLE conversations;
+                ALTER TABLE conversations_v7 RENAME TO conversations;
+                CREATE INDEX IF NOT EXISTS conversations_doc ON conversations(doc_id);
+            """)
+            c.execute("PRAGMA foreign_keys=ON")
+        c.execute("""CREATE TABLE IF NOT EXISTS conversation_docs (
+                        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                        doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+                        position INTEGER NOT NULL,           -- étiquette stable : D{position}
+                        PRIMARY KEY (conversation_id, doc_id))""")
         if not has("jobs", "priority"):
             # plus petit = plus urgent : demandes de l'utilisateur avant les traitements automatiques
             c.execute("ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 5")

@@ -1,14 +1,28 @@
+import type { CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { shortName, tabVar } from "../lib/tabs";
 
 const CITE = /\[\s*p(?:age)?\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\]/gi;
+const CITE_DOC = /\[\s*D(\d+)\s*,\s*p\.\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\]/g;
+
+type Props = {
+  text: string;
+  onCite?: (page: number) => void;
+  /** conversations multi-documents : étiquette (D1…) -> nom du document */
+  docs?: Record<string, string>;
+  onCiteDoc?: (label: string, page: number) => void;
+};
 
 /**
  * Affiche une réponse du modèle en Markdown, sans HTML brut ni image distante (protection contre
- * l'exfiltration), et transforme les citations [p. N] en boutons qui ouvrent la page.
+ * l'exfiltration). Les citations [p. N] et [D1, p. N] deviennent des boutons qui ouvrent la page ;
+ * celles d'une conversation multi-documents prennent la couleur de l'onglet du document.
  */
-export default function Markdown({ text, onCite }: { text: string; onCite?: (page: number) => void }) {
-  const withLinks = text.replace(CITE, (_m, a: string, b?: string) => (b ? `[p. ${a}-${b}](#cite-${a})` : `[p. ${a}](#cite-${a})`));
+export default function Markdown({ text, onCite, docs, onCiteDoc }: Props) {
+  const withLinks = text
+    .replace(CITE_DOC, (_m, d: string, a: string, b?: string) => `[D${d}|${b ? `${a}-${b}` : a}](#citedoc-D${d}-${a})`)
+    .replace(CITE, (_m, a: string, b?: string) => (b ? `[p. ${a}-${b}](#cite-${a})` : `[p. ${a}](#cite-${a})`));
   return (
     <div className="prose-docvault">
       <ReactMarkdown
@@ -18,6 +32,23 @@ export default function Markdown({ text, onCite }: { text: string; onCite?: (pag
         unwrapDisallowed
         components={{
           a: ({ href, children }) => {
+            if (href?.startsWith("#citedoc-")) {
+              const [, label, page] = href.match(/^#citedoc-(D\d+)-(\d+)$/) ?? [];
+              const pages = String(Array.isArray(children) ? children.join("") : children).split("|")[1] ?? page;
+              const name = docs?.[label];
+              return (
+                <button
+                  type="button"
+                  onClick={() => onCiteDoc?.(label, Number(page))}
+                  className="doc-cite"
+                  style={{ "--tab": tabVar(label) } as CSSProperties}
+                  title={name ? `${name} — page ${pages}` : `${label} (document retiré de la conversation)`}
+                >
+                  <b>{label}</b>
+                  {name ? `${shortName(name, 18)} · p. ${pages}` : `p. ${pages}`}
+                </button>
+              );
+            }
             if (href?.startsWith("#cite-")) {
               const page = Number(href.slice(6));
               return (

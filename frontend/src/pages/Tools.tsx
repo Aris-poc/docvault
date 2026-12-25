@@ -55,7 +55,7 @@ export default function Tools({ tool }: { tool?: string }) {
         {caps && <OfficeNotice caps={caps} compact />}
         {CATEGORIES.map((c) => (
           <section key={c.id} className="mb-8">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-muted">{c.label}</h2>
+            <h2 className="text-[17px] font-bold">{c.label}</h2>
             <p className="mb-3 text-sm text-muted">{c.desc}</p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {c.tools.map((t) => {

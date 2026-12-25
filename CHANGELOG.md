@@ -1,5 +1,26 @@
 # Historique des versions
 
+## 0.7.0 — 25 décembre 2026
+
+- **Questions sur plusieurs documents à la fois** (lot 2). Nouvelle page **Croiser des documents** : choisissez jusqu'à
+  20 documents, posez une question ; DocVault cherche dans chacun et répond en citant le document et la page, par
+  exemple « D2 · Devis travaux cuisine · p. 1 ». Un clic sur une citation affiche la page à côté de la réponse.
+- Chaque document garde son étiquette (D1, D2…) et sa couleur pendant toute la conversation, même si l'on en retire ou
+  en ajoute. Les vérifications de la version simple s'appliquent document par document : citations inventées retirées,
+  page corrigée d'après le texte du bon document, nombres absents de tous les documents signalés.
+- La recherche prend des passages dans chaque document pertinent (et pas seulement dans le plus bavard) ; un document
+  encore en cours d'analyse est interrogé dès que son texte est extrait, et un document illisible est signalé.
+- « Résume-moi l'ensemble de ces documents » renvoie le résumé de chacun.
+- Depuis **Mes documents**, cochez plusieurs documents puis **Interroger ensemble** ; depuis un document, **Croiser avec
+  d'autres**. L'accueil propose de commencer avec les documents les plus récents.
+- Conversations multi-documents exportables (les étiquettes sont remplacées par les noms des fichiers). Supprimer un
+  document le retire des conversations ; une conversation sans document est supprimée.
+- **Interface redessinée** : police Instrument Sans incluse dans l'application (aucun appel à Internet), menu regroupé
+  (vos documents / ce poste), accueil revu, titres et cartes plus lisibles, intitulés de section sans majuscules.
+- Base de données migrée automatiquement au premier démarrage (conversations existantes conservées).
+- Tests : 66 tests automatiques (4 nouveaux) ; essai réel avec trois documents immobiliers et le vrai modèle ; parcours
+  de l'interface dans Chrome, sans erreur JavaScript.
+
 ## 0.6.3 — 23 décembre 2026
 
 - **Confirmations dans DocVault** : la fenêtre du navigateur « 127.0.0.1 indique… » est remplacée partout par une boîte

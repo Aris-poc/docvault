@@ -82,7 +82,7 @@ export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) =>
             .filter((p) => p.installes.length > 0)
             .map((p) => (
               <div key={p.id} className="mb-1">
-                <div className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <div className="px-2.5 pb-1 pt-2 text-[12px] font-semibold text-muted">
                   {p.nom}
                   {!p.disponible && p.kind !== "integre" && " — ne répond pas"}
                 </div>

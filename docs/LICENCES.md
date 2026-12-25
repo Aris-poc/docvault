@@ -13,6 +13,7 @@
 | pypdfium2 / PDFium | Texte et rendu des pages | Apache 2.0 / BSD-3 |
 | NumPy, Pillow | Calcul, images | BSD / MIT-CMU |
 | React, react-markdown, remark-gfm, lucide-react | Interface | MIT / ISC |
+| Instrument Sans (via @fontsource-variable) | Police de l'interface, incluse dans l'application | SIL Open Font License 1.1 |
 | Tailwind CSS, Vite | Construction de l'interface | MIT |
 | uv (Astral) | Installation de Python | MIT / Apache 2.0 |
 | pikepdf / qpdf | Compression, chiffrement, métadonnées | MPL-2.0 / Apache 2.0 |

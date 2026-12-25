@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Cpu, FileText, History, Home as HomeIcon, KeyRound, Menu, Network, SquarePen, Wrench, X } from "lucide-react";
+import { Activity, Cpu, FileText, History, Home as HomeIcon, KeyRound, Menu, MessagesSquare, Network, SquarePen, Wrench, X } from "lucide-react";
 import { api } from "./api";
 import Home from "./pages/Home";
 import Documents from "./pages/Documents";
@@ -10,6 +10,7 @@ import StatusPage from "./pages/Status";
 import Editor from "./pages/Editor";
 import Architecture from "./pages/Architecture";
 import Models from "./pages/Models";
+import Assistant from "./pages/Assistant";
 import { loadModels } from "./modelsStore";
 
 export type Route = { name: string; id?: string; arg?: string };
@@ -24,14 +25,25 @@ export function go(path: string) {
 }
 
 const NAV = [
-  { name: "accueil", label: "Accueil", icon: HomeIcon },
-  { name: "documents", label: "Mes documents", icon: FileText },
-  { name: "outils", label: "Outils PDF", icon: Wrench },
-  { name: "editeur", label: "Éditeur PDF", icon: SquarePen },
-  { name: "modeles", label: "Modèles d'IA", icon: Cpu },
-  { name: "historique", label: "Historique", icon: History },
-  { name: "etat", label: "État du système", icon: Activity },
-  { name: "architecture", label: "Architecture", icon: Network },
+  {
+    group: "Vos documents",
+    items: [
+      { name: "accueil", label: "Accueil", icon: HomeIcon },
+      { name: "documents", label: "Mes documents", icon: FileText },
+      { name: "assistant", label: "Croiser des documents", icon: MessagesSquare },
+      { name: "outils", label: "Outils PDF", icon: Wrench },
+      { name: "editeur", label: "Éditeur PDF", icon: SquarePen },
+    ],
+  },
+  {
+    group: "Ce poste",
+    items: [
+      { name: "modeles", label: "Modèles d'IA", icon: Cpu },
+      { name: "historique", label: "Historique", icon: History },
+      { name: "etat", label: "État du système", icon: Activity },
+      { name: "architecture", label: "Architecture", icon: Network },
+    ],
+  },
 ];
 
 export default function App() {
@@ -86,6 +98,13 @@ export default function App() {
     case "documents":
       page = <Documents />;
       break;
+    case "assistant":
+      page = (
+        <div className="h-[calc(100%-49px)] lg:h-full">
+          <Assistant id={route.id} arg={route.arg} />
+        </div>
+      );
+      break;
     case "document":
       page = <DocumentView id={route.id!} initialTab={route.arg} />;
       break;
@@ -118,34 +137,49 @@ export default function App() {
           menu ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="flex items-center gap-2.5 px-5 py-5">
-          <img src="/favicon.svg" alt="" className="size-8" />
+        <div className="flex items-center gap-3 px-5 pb-6 pt-6">
+          <img src="/favicon.svg" alt="" className="size-9" />
           <div>
-            <div className="text-[17px] font-bold leading-none">DocVault</div>
-            <div className="mt-1 text-[11px] text-white/55">IA documentaire on-premise</div>
+            <div className="text-[18px] font-bold leading-none tracking-tight">DocVault</div>
+            <div className="mt-1 text-[11.5px] text-white/55">IA documentaire sur ce poste</div>
           </div>
           <button className="ml-auto p-1 lg:hidden" onClick={() => setMenu(false)} aria-label="Fermer le menu">
             <X className="size-5" />
           </button>
         </div>
-        <nav className="flex flex-col gap-0.5 px-3">
-          {NAV.map((n) => (
-            <a
-              key={n.name}
-              href={`#/${n.name}`}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14.5px] font-medium ${
-                active === n.name ? "bg-white/12 text-white" : "text-white/70 hover:bg-white/6 hover:text-white"
-              }`}
-            >
-              <n.icon className={`size-[18px] ${active === n.name ? "text-brand" : ""}`} />
-              {n.label}
-            </a>
+        <nav className="flex flex-col gap-5 px-3" aria-label="Navigation principale">
+          {NAV.map((g) => (
+            <div key={g.group}>
+              <div className="px-3 pb-1.5 text-[11.5px] font-semibold text-white/40">{g.group}</div>
+              <div className="flex flex-col gap-0.5">
+                {g.items.map((n) => {
+                  const on = active === n.name;
+                  return (
+                    <a
+                      key={n.name}
+                      href={`#/${n.name}`}
+                      onClick={() => setMenu(false)}
+                      aria-current={on ? "page" : undefined}
+                      className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-[14px] font-medium ${
+                        on ? "bg-white/10 text-white" : "text-white/68 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {on && <span className="absolute inset-y-1.5 -left-3 w-1 rounded-r bg-[#4fd1c0]" aria-hidden />}
+                      <n.icon className={`size-[17px] ${on ? "text-[#4fd1c0]" : ""}`} />
+                      {n.label}
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
           ))}
         </nav>
-        <div className="mt-auto px-5 py-4 text-[11.5px] leading-snug text-white/45">
+        <div className="mx-3 mb-4 mt-auto rounded-xl bg-white/5 px-3.5 py-3 text-[11.5px] leading-snug text-white/55">
+          <div className="mb-1 flex items-center gap-1.5 font-semibold text-white/80">
+            <span className="size-1.5 rounded-full bg-[#4fd1c0]" aria-hidden /> Hors ligne par conception
+          </div>
           Vos documents, questions et réponses restent sur ce poste. Internet ne sert qu'à télécharger un modèle, à votre demande.
-          <br />
-          <span className="text-white/35" title="Version installée">DocVault {version}</span>
+          <div className="mt-2 text-white/35" title="Version installée">DocVault {version}</div>
         </div>
       </aside>
       {menu && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setMenu(false)} />}

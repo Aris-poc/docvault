@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileText, Search, Sparkles, Trash2 } from "lucide-react";
+import { Download, FileText, MessagesSquare, Search, Sparkles, Trash2, X } from "lucide-react";
+import { go } from "../App";
 import { api, fmtDate, fmtSize, type Doc } from "../api";
 import Upload from "../components/Upload";
 import { ConfirmDialog, Empty, PageHeader, Progress, StatusBadge } from "../components/ui";
@@ -9,6 +10,7 @@ export default function Documents() {
   const [q, setQ] = useState("");
   const [confirm, setConfirm] = useState<Doc | null>(null);
   const [error, setError] = useState("");
+  const [sel, setSel] = useState<string[]>([]);
 
   // numéro de requête : une réponse partie avant une suppression ne réaffiche jamais le document supprimé
   const seq = useRef(0);
@@ -35,6 +37,7 @@ export default function Documents() {
   async function remove(d: Doc) {
     await api.del(`/api/documents/${d.id}`);          // une erreur reste affichée dans la boîte
     setDocs((list) => list?.filter((x) => x.id !== d.id) ?? list);
+    setSel((x) => x.filter((i) => i !== d.id));
     setConfirm(null);
     await load();
   }
@@ -43,9 +46,9 @@ export default function Documents() {
     <div className="mx-auto max-w-6xl px-5 py-8 lg:px-10">
       <PageHeader title="Mes documents" subtitle="Tous les PDF importés sur ce poste. Les fichiers restent dans le dossier de données de DocVault." />
       <p className="-mt-3 mb-5 max-w-3xl text-sm text-muted">
-        Un document « Prêt » a été analysé : vous pouvez l'interroger et le résumer. L'analyse se fait en arrière-plan ; vous pouvez
-        continuer à travailler pendant ce temps, et elle reprend d'elle-même si DocVault est fermé. Supprimer un document efface aussi
-        son index, ses résumés et ses conversations.
+        Un document « Prêt » a été analysé : vous pouvez l'interroger et le résumer. Cochez plusieurs documents pour leur poser une
+        question ensemble. L'analyse se fait en arrière-plan et reprend d'elle-même si DocVault est fermé. Supprimer un document efface
+        aussi son index, ses résumés et ses conversations.
       </p>
       <div className="mb-6">
         <Upload analyze compact onDone={load} />
@@ -68,8 +71,20 @@ export default function Documents() {
           </Empty>
         ) : (
           <ul>
-            {shown.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0">
+            {shown.map((d) => {
+              const ok = d.status === "pret" || !!d.indexed || !!d.texte_pret;
+              const on = sel.includes(d.id);
+              return (
+              <li key={d.id} className={`flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0 ${on ? "bg-brand-soft/60" : ""}`}>
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-[var(--color-brand)]"
+                  checked={on}
+                  disabled={!ok && !on}
+                  onChange={() => setSel((x) => (on ? x.filter((i) => i !== d.id) : [...x, d.id].slice(0, 20)))}
+                  aria-label={`Sélectionner ${d.name}`}
+                  title={ok ? "Sélectionner pour interroger plusieurs documents ensemble" : "Disponible une fois le texte extrait"}
+                />
                 <FileText className="size-5 shrink-0 text-muted" />
                 <a href={`#/document/${d.id}`} className="min-w-0 flex-1 basis-60">
                   <div className="truncate font-medium hover:text-brand">{d.name}</div>
@@ -103,10 +118,23 @@ export default function Documents() {
                   </button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </div>
+
+      {sel.length > 0 && (
+        <div className="sticky bottom-4 z-10 mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-pop" role="region" aria-label="Sélection">
+          <span className="text-sm font-semibold">{sel.length} document{sel.length > 1 ? "s" : ""} sélectionné{sel.length > 1 ? "s" : ""}</span>
+          <button className="btn ml-auto text-white/80 hover:bg-white/10" onClick={() => setSel([])}>
+            <X className="size-4" /> Désélectionner
+          </button>
+          <button className="btn bg-white text-ink hover:bg-brand-soft" onClick={() => go(`/assistant/nouveau/${sel.join(",")}`)}>
+            <MessagesSquare className="size-4" /> {sel.length > 1 ? "Interroger ensemble" : "Interroger dans l'assistant"}
+          </button>
+        </div>
+      )}
 
       <ConfirmDialog open={!!confirm} title="Supprimer ce document ?" onCancel={() => setConfirm(null)} onConfirm={() => (confirm ? remove(confirm) : undefined)}>
         « {confirm?.name} » sera supprimé définitivement, avec son index, ses résumés et ses conversations. Cette action est irréversible.

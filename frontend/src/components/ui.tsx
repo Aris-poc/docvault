@@ -28,8 +28,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-1 text-muted">{subtitle}</p>}
+        <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em]">{title}</h1>
+        {subtitle && <p className="mt-1.5 max-w-[70ch] text-[15px] text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex gap-2">{actions}</div>}
     </div>

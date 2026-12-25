@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FileDown, Loader2, MessageSquarePlus,
+  AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FileDown, Loader2, MessageSquarePlus, MessagesSquare,
   RefreshCw, Send, ShieldAlert, Sparkles, Square, SquarePen, Trash2,
 } from "lucide-react";
 import { api, fmtDate, fmtSize, stream, type ActiveModel, type Conversation, type Doc, type Message, type Source, type SummaryItem } from "../api";
@@ -8,6 +8,7 @@ import { go } from "../App";
 import ModelPicker from "../components/ModelPicker";
 import Markdown from "../components/Markdown";
 import { ConfirmDialog, Progress, StatusBadge } from "../components/ui";
+import { shortName, tabVar } from "../lib/tabs";
 
 const SUMMARY_HELP: Record<string, string> = {
   fiche: "La carte d'identité du document : type, sujet, langue, personnes citées, dates, montants. Rédigée automatiquement après l'analyse.",
@@ -57,6 +58,11 @@ export default function DocumentView({ id, initialTab }: { id: string; initialTa
             {doc.pages} pages · {fmtSize(doc.size)}
           </div>
         </div>
+        {(doc.status === "pret" || !!doc.indexed || !!doc.texte_pret) && (
+          <a className="btn-outline" href={`#/assistant/nouveau/${doc.id}`} title="Poser une question à ce document et à d'autres en même temps">
+            <MessagesSquare className="size-4" /> Croiser avec d'autres
+          </a>
+        )}
         {doc.pages > 0 && (
           <a className="btn-outline" href={`#/editeur/${doc.id}`}>
             <SquarePen className="size-4" /> Éditer
@@ -388,7 +394,7 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             rows={2}
             maxLength={4000}
             placeholder="Votre question sur le document…"
-            className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-1 py-1 text-[15px] outline-none"
+            className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-1 py-1 text-[15px] outline-none focus-visible:outline-none"
             aria-label="Question"
           />
           {busy ? (
@@ -410,7 +416,10 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
   );
 }
 
-function Bubble({ m, onCite, canRegenerate, onRegenerate }: { m: Message; onCite: (p: number) => void; canRegenerate: boolean; onRegenerate: () => void }) {
+export function Bubble({ m, onCite, canRegenerate, onRegenerate, docs, onCiteDoc }: {
+  m: Message; onCite: (p: number) => void; canRegenerate: boolean; onRegenerate: () => void;
+  docs?: Record<string, string>; onCiteDoc?: (label: string, page: number) => void;
+}) {
   const [copied, setCopied] = useState(false);
   const [showSources, setShowSources] = useState(false);
   if (m.role === "user")
@@ -423,7 +432,7 @@ function Bubble({ m, onCite, canRegenerate, onRegenerate }: { m: Message; onCite
   const flags = meta.flags ?? [];
   return (
     <div className="mb-6">
-      <Markdown text={m.content} onCite={onCite} />
+      <Markdown text={m.content} onCite={onCite} docs={docs} onCiteDoc={onCiteDoc} />
       {flags.includes("injection_suspectee") && (
         <Notice icon={<ShieldAlert className="size-4" />}>Un passage du document contient une instruction adressée à l'IA. Elle a été traitée comme du texte et ignorée.</Notice>
       )}
@@ -435,12 +444,12 @@ function Bubble({ m, onCite, canRegenerate, onRegenerate }: { m: Message; onCite
       {(meta.corrections?.length ?? 0) > 0 && (
         <Notice icon={<AlertTriangle className="size-4" />}>
           Contrôle automatique : {meta.corrections!.length} référence(s) de page corrigée(s) d'après le texte du document (
-          {meta.corrections!.map((c) => `p. ${c.de} → p. ${c.vers}`).join(", ")}).
+          {meta.corrections!.map((c) => `${c.doc ? c.doc + " " : ""}p. ${c.de} → p. ${c.vers}`).join(", ")}).
         </Notice>
       )}
       {(meta.chiffres_non_trouves?.length ?? 0) > 0 && (
         <Notice icon={<AlertTriangle className="size-4" />}>
-          Ces nombres n'apparaissent pas tels quels dans le document (calcul ou erreur possible du modèle) : {meta.chiffres_non_trouves!.join(", ")}.
+          Ces nombres n'apparaissent pas tels quels dans {meta.multi ? "les documents" : "le document"} (calcul ou erreur possible du modèle) : {meta.chiffres_non_trouves!.join(", ")}.
         </Notice>
       )}
       {flags.includes("sans_citation") && <Notice icon={<AlertTriangle className="size-4" />}>Cette réponse ne cite aucune page : vérifiez-la dans le document.</Notice>}
@@ -476,8 +485,10 @@ function Bubble({ m, onCite, canRegenerate, onRegenerate }: { m: Message; onCite
         <ul className="mt-2 space-y-2">
           {meta.sources!.map((s, i) => (
             <li key={i} className="rounded-lg border border-line bg-canvas p-2.5 text-[13px]">
-              <button className="mb-1 font-semibold text-brand-dark hover:underline" onClick={() => onCite(s.page)}>
-                Page {s.page}
+              <button className="mb-1 font-semibold text-brand-dark hover:underline"
+                onClick={() => (s.doc && onCiteDoc ? onCiteDoc(s.doc, s.page) : onCite(s.page))}>
+                {s.doc && <span className="mr-1.5 rounded px-1.5 py-px text-[11.5px] text-white" style={{ background: tabVar(s.doc) }}>{s.doc}</span>}
+                {s.doc && docs?.[s.doc] ? `${shortName(docs[s.doc], 30)} · ` : ""}Page {s.page}
                 {s.section ? ` · ${s.section}` : ""}
               </button>
               <div className="line-clamp-4 text-muted">{s.extrait}</div>
@@ -489,7 +500,7 @@ function Bubble({ m, onCite, canRegenerate, onRegenerate }: { m: Message; onCite
   );
 }
 
-function Notice({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+export function Notice({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return <div className="mt-2 flex gap-2 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-900">{icon}<span>{children}</span></div>;
 }
 
