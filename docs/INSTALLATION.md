@@ -123,7 +123,7 @@ Supprimez le dossier du projet. Rien n'est installé ailleurs (ni registre, ni s
 
 | Fichier | Contenu |
 |---|---|
-| `data\setup.log` (Windows), `data/logs/setup.log` (Linux, macOS) | Journal complet des installations |
+| `data\setup.log` (Windows), `data/logs/setup.log` (Linux, macOS) | Journal complet des installations, horodaté : heure de chaque ligne, durée de chaque étape et récapitulatif final |
 | `data\logs\docvault.log` | Journal de l'application |
 | `data\logs\llm.log` | Journal du modèle de langage (llama.cpp) |
 | `data\logs\embeddings.log` | Journal de la recherche sémantique |

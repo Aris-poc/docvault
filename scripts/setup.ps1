@@ -32,12 +32,45 @@ $Data = Join-Path $Root "data"
 foreach ($d in @($Rt, $Models, $Data)) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
 $Log = Join-Path $Data "setup.log"
 Start-Transcript -Path $Log -Append | Out-Null
+Write-Host ("Installation lancée le {0}" -f (Get-Date).ToString("dd/MM/yyyy à HH:mm:ss"))
 
-function Step([string]$n, [string]$msg) { Write-Host ""; Write-Host "[$n] $msg" -ForegroundColor Cyan }
-function Info([string]$msg) { Write-Host "    $msg" }
-function Warn([string]$msg) { Write-Host "    ATTENTION : $msg" -ForegroundColor Yellow }
+# Horodatage : chaque ligne porte l'heure, chaque étape sa durée, et un récapitulatif termine le journal.
+$script:T0 = Get-Date
+$script:Steps = New-Object System.Collections.ArrayList
+function Now { (Get-Date).ToString("HH:mm:ss") }
+function Fmt-Duree([TimeSpan]$d) {
+    if ($d.TotalSeconds -lt 60) { return ("{0:N0} s" -f [math]::Floor($d.TotalSeconds)) }
+    return ("{0} min {1:D2} s" -f [math]::Floor($d.TotalMinutes), $d.Seconds)
+}
+function End-Step([string]$etat = "terminée") {
+    if ($script:Steps.Count -gt 0) {
+        $last = $script:Steps[$script:Steps.Count - 1]
+        if (-not $last.Fin) {
+            $last.Fin = Get-Date
+            Write-Host ("[{0}]     Étape {1} {2} après {3}" -f (Now), $last.N, $etat, (Fmt-Duree ($last.Fin - $last.Debut))) -ForegroundColor DarkGray
+        }
+    }
+}
+function Step([string]$n, [string]$msg) {
+    End-Step
+    [void]$script:Steps.Add([pscustomobject]@{ N = $n; Nom = $msg; Debut = (Get-Date); Fin = $null })
+    Write-Host ""; Write-Host "[$(Now)] [$n] $msg" -ForegroundColor Cyan
+}
+function Recap([string]$etat = "terminée") {
+    End-Step $etat
+    Write-Host ""
+    Write-Host "Récapitulatif (début, durée, étape) :"
+    foreach ($s in $script:Steps) {
+        $fin = if ($s.Fin) { $s.Fin } else { Get-Date }
+        Write-Host ("    {0}  [{1}]  {2,-11} {3}" -f $s.Debut.ToString("HH:mm:ss"), $s.N, (Fmt-Duree ($fin - $s.Debut)), $s.Nom)
+    }
+    Write-Host ("    Durée totale : {0} (de {1} à {2})" -f (Fmt-Duree ((Get-Date) - $script:T0)), $script:T0.ToString("HH:mm:ss"), (Now))
+}
+function Info([string]$msg) { Write-Host "[$(Now)]     $msg" }
+function Warn([string]$msg) { Write-Host "[$(Now)]     ATTENTION : $msg" -ForegroundColor Yellow }
 function Fail([string]$msg) {
-    Write-Host ""; Write-Host "ERREUR : $msg" -ForegroundColor Red
+    Write-Host ""; Write-Host "[$(Now)] ERREUR : $msg" -ForegroundColor Red
+    Recap "interrompue"
     Write-Host "Journal complet : $Log"
     Stop-Transcript | Out-Null
     exit 1
@@ -388,8 +421,9 @@ $json = $cfg | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $Data "config.json"), $json, (New-Object Text.UTF8Encoding $false))
 Info "Configuration écrite dans data\config.json"
 
+Recap
 Write-Host ""
-Write-Host "Installation terminée." -ForegroundColor Green
+Write-Host "[$(Now)] Installation terminée." -ForegroundColor Green
 Write-Host "Pour démarrer DocVault plus tard : double-cliquez sur start.cmd (ou tapez .\start.cmd)."
 Stop-Transcript | Out-Null
 

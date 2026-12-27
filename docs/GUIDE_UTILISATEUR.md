@@ -49,6 +49,31 @@ Les encadrés d'avertissement sous une réponse signifient :
 | Réponse sans référence | Aucune page n'est citée : vérifiez dans le document. |
 | Instruction adressée à l'IA | Le document contient un texte qui tente de donner des ordres à l'IA ; il a été ignoré. |
 
+### Interroger plusieurs documents ensemble
+
+Ouvrez **Croiser des documents** dans le menu, ou cochez plusieurs documents dans **Mes documents** puis cliquez sur
+**Interroger ensemble**. Depuis un document, le bouton **Croiser avec d'autres** ouvre l'assistant avec ce document.
+
+- Les documents choisis apparaissent comme des onglets de couleur au-dessus de la conversation, avec leur étiquette
+  (D1, D2…). **Ajouter** en propose d'autres (20 au maximum) ; la croix retire un document de la conversation.
+- Les citations indiquent le document et la page : **D2 · Devis travaux cuisine · p. 1**. Un clic affiche la page à
+  droite ; **Ouvrir le document** l'ouvre en entier.
+- Une étiquette ne change jamais dans une conversation : si vous retirez D1, les autres gardent la leur.
+- Un document encore en analyse est interrogé dès que son texte est extrait ; sinon la réponse l'indique.
+- « Résume-moi l'ensemble de ces documents » affiche le résumé de chacun.
+- Exemple : PV d'assemblée, devis et contrat d'assurance d'un appartement : « Quels travaux sont prévus et quels
+  montants sont indiqués ? ».
+
+### Changer de langue
+
+Cliquez sur la langue en bas du menu (par exemple « Français ») et choisissez-en une autre : la page se recharge dans
+la nouvelle langue ; rien n'est perdu. Un point orange signale une traduction à relire, un pourcentage une traduction
+partielle (le reste s'affiche en français).
+
+L'IA répond dans la langue choisie pour l'anglais, l'espagnol, le portugais, l'allemand, l'italien, l'arabe, le
+chinois, le hindi et le kiswahili. Pour les autres langues, ou si le modèle n'a pas suivi la consigne, la réponse est
+en français et un encadré l'indique. Les résumés sont rédigés en français.
+
 ## 3. Résumés
 
 Onglet **Résumés** d'un document :
@@ -141,4 +166,4 @@ modèles dans LM Studio. Tout autre serveur local compatible avec l'API OpenAI s
 - **Historique** : résultats des outils (téléchargeables) et journal d'activité. Le journal ne contient ni le texte de vos
   questions ni aucun mot de passe.
 - **État du système** : modèle utilisé, carte graphique, part du modèle chargée sur la carte, tâches en cours, espace occupé.
-- **Architecture** : comment DocVault fonctionne et pourquoi.
+- **Architecture** : comment DocVault fonctionne et pourquoi, avec un schéma animé à suivre étape par étape (importer un document, poser une question, utiliser un outil PDF).

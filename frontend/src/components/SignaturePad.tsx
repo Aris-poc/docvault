@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Eraser, ImageUp } from "lucide-react";
+import { t } from "../i18n";
 
 /** Zone de signature à la souris, au doigt ou au stylet ; ou import d'une image. Renvoie une image PNG (data URL). */
 export default function SignaturePad({ onChange }: { onChange: (dataUrl: string | null) => void }) {
@@ -102,15 +103,15 @@ export default function SignaturePad({ onChange }: { onChange: (dataUrl: string 
           drawing.current = false;
           exportTrimmed();
         }}
-        aria-label="Zone de signature"
+        aria-label={t("Zone de signature")}
       />
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-muted">{empty ? "Signez dans le cadre ci-dessus" : "Signature prête"}</span>
-        <button type="button" className="btn-ghost ml-auto px-2 py-1" onClick={clear}>
-          <Eraser className="size-4" /> Effacer
+        <span className="text-muted">{empty ? t("Signez dans le cadre ci-dessus") : t("Signature prête")}</span>
+        <button type="button" className="btn-ghost ms-auto px-2 py-1" onClick={clear}>
+          <Eraser className="size-4" /> {" "}{t("Effacer")}
         </button>
         <label className="btn-ghost cursor-pointer px-2 py-1">
-          <ImageUp className="size-4" /> Importer une image
+          <ImageUp className="size-4" /> {" "}{t("Importer une image")}
           <input type="file" accept="image/png,image/jpeg" hidden onChange={(e) => importImage(e.target.files?.[0])} />
         </label>
       </div>

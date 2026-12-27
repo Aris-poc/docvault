@@ -17,8 +17,8 @@ from fastapi.responses import (FileResponse, JSONResponse, PlainTextResponse, Re
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import (__version__, catalog, llm, model_service, pdf_ops, pdf_text, providers, rag, retrieval, services,
-               summarize)
+from . import (__version__, catalog, langues, llm, model_service, pdf_ops, pdf_text, providers, rag, retrieval,
+               services, summarize)
 from .engine import engine
 from .config import ROOT, settings
 from .db import Database, new_id
@@ -37,6 +37,21 @@ class SummaryReq(BaseModel):
 
 class AskReq(BaseModel):
     question: str
+    langue: str | None = None   # langue de l'interface : celle de la réponse si le modèle la maîtrise
+    mode: str | None = None     # « resume » : bouton « Résume-moi… » de l'interface, quelle que soit la langue
+
+
+class RegenReq(BaseModel):
+    langue: str | None = None
+
+
+class MultiConvReq(BaseModel):
+    doc_ids: list[str]
+    title: str = ""
+
+
+class ConvDocsReq(BaseModel):
+    doc_ids: list[str]
 
 
 class ToolReq(BaseModel):
@@ -218,7 +233,10 @@ def create_app(start_workers: bool = True) -> FastAPI:
         # arrête les traitements de ce document : les autres documents en attente reprennent aussitôt
         queue.cancel_doc(doc_id)
         with db.tx() as c:
-            c.execute("DELETE FROM documents WHERE id=?", (doc_id,))   # cascade : pages, fragments, résumés, conversations
+            c.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+            # conversations multi-documents qui n'ont plus aucun document : supprimées ; les autres restent
+            c.execute("DELETE FROM conversations WHERE doc_id IS NULL AND id NOT IN "
+                      "(SELECT DISTINCT conversation_id FROM conversation_docs)")   # cascade : pages, fragments, résumés, conversations
         services.doc_path(doc_id).unlink(missing_ok=True)
         shutil.rmtree(settings.cache_dir / doc_id, ignore_errors=True)
         retrieval.vectors.drop(doc_id)
@@ -306,11 +324,78 @@ def create_app(start_workers: bool = True) -> FastAPI:
                (cid, doc_id, "Nouvelle conversation", now, now))
         return db.one("SELECT * FROM conversations WHERE id=?", (cid,))
 
+    MAX_MULTI_DOCS = 20
+
+    def conv_docs(cid: str) -> list[dict]:
+        """Documents d'une conversation multi-documents, avec leur étiquette stable (D1, D2…)."""
+        rows = db.all("SELECT cd.position, d.id, d.name, d.pages, d.status, d.indexed, d.texte_pret, d.progress "
+                      "FROM conversation_docs cd JOIN documents d ON d.id = cd.doc_id "
+                      "WHERE cd.conversation_id=? ORDER BY cd.position", (cid,))
+        for r in rows:
+            r["label"] = f"D{r['position']}"
+        return rows
+
     def conv_or_404(cid: str) -> dict:
         c = db.one("SELECT * FROM conversations WHERE id=?", (cid,))
         if not c:
             raise HTTPException(404, "Conversation introuvable.")
+        c["multi"] = c["doc_id"] is None
+        if c["multi"]:
+            c["documents"] = conv_docs(cid)
         return c
+
+    def _check_docs(doc_ids: list[str]) -> list[str]:
+        ids = list(dict.fromkeys(doc_ids))          # sans doublon, ordre conservé
+        if not ids:
+            raise HTTPException(400, "Choisissez au moins un document.")
+        if len(ids) > MAX_MULTI_DOCS:
+            raise HTTPException(400, f"{MAX_MULTI_DOCS} documents au plus par conversation.")
+        found = {r["id"] for r in db.all(f"SELECT id FROM documents WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))}
+        missing = [d for d in ids if d not in found]
+        if missing:
+            raise HTTPException(404, "Document introuvable.")
+        return ids
+
+    @app.get("/api/conversations")
+    def list_multi_convs():
+        """Conversations sur plusieurs documents (page Assistant), les plus récentes d'abord."""
+        convs = db.all("SELECT * FROM conversations WHERE doc_id IS NULL ORDER BY updated_at DESC")
+        for c in convs:
+            c["multi"] = True
+            c["documents"] = conv_docs(c["id"])
+        return convs
+
+    @app.post("/api/conversations")
+    def new_multi_conv(req: MultiConvReq):
+        ids = _check_docs(req.doc_ids)
+        cid, now = new_id(), time.time()
+        with db.tx() as c:
+            c.execute("INSERT INTO conversations(id, doc_id, title, created_at, updated_at) VALUES (?,NULL,?,?,?)",
+                      (cid, (req.title.strip() or "Nouvelle conversation")[:120], now, now))
+            c.executemany("INSERT INTO conversation_docs(conversation_id, doc_id, position) VALUES (?,?,?)",
+                          [(cid, d, i) for i, d in enumerate(ids, start=1)])
+        return conv_or_404(cid)
+
+    @app.put("/api/conversations/{cid}/documents")
+    def set_conv_docs(cid: str, req: ConvDocsReq):
+        """Ajoute ou retire des documents. Les étiquettes déjà attribuées ne changent pas : les citations
+        des réponses précédentes restent justes."""
+        c = conv_or_404(cid)
+        if not c["multi"]:
+            raise HTTPException(400, "Cette conversation porte sur un seul document.")
+        ids = _check_docs(req.doc_ids)
+        current = {r["doc_id"]: r["position"] for r in
+                   db.all("SELECT doc_id, position FROM conversation_docs WHERE conversation_id=?", (cid,))}
+        used = db.one("SELECT COALESCE(MAX(position), 0) AS m FROM conversation_docs WHERE conversation_id=?", (cid,))["m"]
+        removed = [d for d in current if d not in ids]
+        added = [d for d in ids if d not in current]
+        with db.tx() as cx:
+            for d in removed:
+                cx.execute("DELETE FROM conversation_docs WHERE conversation_id=? AND doc_id=?", (cid, d))
+            for i, d in enumerate(added, start=1):
+                cx.execute("INSERT INTO conversation_docs(conversation_id, doc_id, position) VALUES (?,?,?)",
+                           (cid, d, used + i))
+        return conv_or_404(cid)
 
     def messages_of(cid: str) -> list[dict]:
         msgs = db.all("SELECT * FROM messages WHERE conversation_id=? ORDER BY created_at", (cid,))
@@ -357,21 +442,27 @@ def create_app(start_workers: bool = True) -> FastAPI:
                 yield item
         return relay()
 
-    def answer_stream(conv: dict, question: str):
+    def answer_stream(conv: dict, question: str, langue: str | None = None, mode: str | None = None):
         llm.chat_started()
         try:
-            yield from _answer_stream(conv, question)
+            yield from _answer_stream(conv, question, langue, mode)
         finally:
             llm.chat_finished()
 
-    def _answer_stream(conv: dict, question: str):
+    def _answer_stream(conv: dict, question: str, langue: str | None = None, mode: str | None = None):
+        lang = langues.answer_lang(langue)
+        if conv["doc_id"] is None:
+            yield from _answer_multi(conv, question, langue, mode)
+            return
         t0 = time.time()
         doc = db.one("SELECT * FROM documents WHERE id=?", (conv["doc_id"],))
         # les messages vides (réponse interrompue) sont exclus : certains modèles les refusent dans l'historique
         history = [{"role": m["role"], "content": m["content"]} for m in messages_of(conv["id"]) if m["content"].strip()]
         if history and history[-1]["role"] == "user":
             history = history[:-1]
-        meta: dict = {"sources": [], "flags": []}
+        meta: dict = {"sources": [], "flags": [], "langue": lang}
+        if langue and langue != lang:
+            meta["langue_demandee"] = langue           # l'IA ne rédige pas assez bien dans cette langue
         text = ""
         try:
             if not doc or not (doc["indexed"] or doc["texte_pret"]):
@@ -379,13 +470,14 @@ def create_app(start_workers: bool = True) -> FastAPI:
                         if doc and doc["status"] in ("en_attente", "indexation")
                         else "Ce document n'est pas encore analysé. Lancez l'analyse ou attendez sa fin.")
                 yield sse("token", {"t": text})
-            elif rag.wants_full_summary(question):
+            elif mode == "resume" or rag.wants_full_summary(question):
                 s = (db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='detaille'", (doc["id"],))
                      or db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='court'", (doc["id"],))
                      or db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='fiche'", (doc["id"],)))
                 if s:
                     text = "Voici le résumé de l'ensemble du document :\n\n" + s["content"]
                     meta["mode"] = "resume"
+                    meta["langue"] = "fr"                    # les résumés sont rédigés en français
                 else:
                     if not queue.pending("summary", doc["id"], '"court"'):
                         queue.submit("summary", {"doc_id": doc["id"], "kind": "court"}, priority=1)
@@ -409,11 +501,12 @@ def create_app(start_workers: bool = True) -> FastAPI:
                 yield sse("sources", meta["sources"])
                 relevant = [h for h in hits if h.similarity >= settings.min_similarity or h.fts_rank is not None]
                 if not relevant:
-                    text = rag.ABSENT + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                    text = (rag.ABSENT + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                            if lang == "fr" else langues.LANGUES[lang][1])
                     meta["absent"] = True
                     yield sse("token", {"t": text})
                 else:
-                    msgs = rag.build_messages(question, relevant, history, doc["name"])
+                    msgs = rag.build_messages(question, relevant, history, doc["name"], lang=lang)
                     raw = ""
                     for piece in llm.chat_stream(msgs, max_tokens=settings.max_answer_tokens):
                         raw += piece
@@ -428,6 +521,10 @@ def create_app(start_workers: bool = True) -> FastAPI:
                              db.all("SELECT page_no, text FROM pages WHERE doc_id=?", (doc["id"],))}
                     g = rag.ground(checked.text, pages)
                     text = g.text
+                    got = langues.check_lang(text, lang)
+                    if got != lang:                      # le modèle a ignoré la consigne de langue
+                        meta["langue"] = got
+                        meta["langue_demandee"] = langue
                     flags = list(checked.flags)
                     if g.corrections:
                         flags.append("citations_corrigees")
@@ -454,6 +551,121 @@ def create_app(start_workers: bool = True) -> FastAPI:
         db.run("UPDATE conversations SET updated_at=? WHERE id=?", (now, conv["id"]))
         yield sse("final", {"id": mid, "content": text, "meta": meta})
 
+    def _save_answer(conv: dict, text: str, meta: dict, t0: float):
+        meta["duree_s"] = round(time.time() - t0, 1)
+        meta["modele"] = llm.model_name()
+        if providers.CURRENT["provider"] is not None:
+            meta["fournisseur"] = providers.CURRENT["provider"].nom
+        if not text.strip():
+            text = "Aucune réponse n'a été produite. Réessayez."
+            meta["flags"].append("erreur")
+        mid, now = new_id(), time.time()
+        db.run("INSERT INTO messages(id, conversation_id, role, content, meta, created_at) VALUES (?,?,?,?,?,?)",
+               (mid, conv["id"], "assistant", text, json.dumps(meta, ensure_ascii=False), now))
+        db.run("UPDATE conversations SET updated_at=? WHERE id=?", (now, conv["id"]))
+        return sse("final", {"id": mid, "content": text, "meta": meta})
+
+    def _answer_multi(conv: dict, question: str, langue: str | None = None, mode: str | None = None):
+        """Réponse à partir de plusieurs documents : passages de chacun, citations [D1, p. 4] vérifiées."""
+        t0 = time.time()
+        lang = langues.answer_lang(langue)
+        docs = conv_docs(conv["id"])
+        history = [{"role": m["role"], "content": m["content"]} for m in messages_of(conv["id"]) if m["content"].strip()]
+        if history and history[-1]["role"] == "user":
+            history = history[:-1]
+        meta: dict = {"sources": [], "flags": [], "multi": True, "langue": lang}
+        if langue and langue != lang:
+            meta["langue_demandee"] = langue
+        text = ""
+        try:
+            ready = [d for d in docs if d["indexed"] or d["texte_pret"]]
+            waiting = [d for d in docs if d not in ready]
+            if waiting:
+                meta["documents_en_attente"] = [d["label"] for d in waiting]
+            if not ready:
+                text = ("Aucun des documents choisis n'est encore lisible : leur texte est en cours d'extraction. "
+                        "Posez votre question dans un instant." if docs else
+                        "Cette conversation n'a plus de document. Ajoutez-en un pour poser une question.")
+                yield sse("token", {"t": text})
+            elif mode == "resume" or rag.wants_full_summary(question):
+                parts, missing = [], []
+                for d in ready:
+                    s = (db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='court'", (d["id"],))
+                         or db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='fiche'", (d["id"],)))
+                    if s:
+                        parts.append(f"### {d['label']} — {d['name']}\n\n{s['content']}")
+                    else:
+                        missing.append(d)
+                        if not queue.pending("summary", d["id"], '"court"'):
+                            queue.submit("summary", {"doc_id": d["id"], "kind": "court"}, priority=1)
+                text = "Voici le résumé de chaque document :\n\n" + "\n\n".join(parts) if parts else ""
+                if missing:
+                    text += ("\n\n" if text else "") + "Résumé en préparation pour : " + \
+                        ", ".join(f"{d['label']} ({d['name']})" for d in missing) + \
+                        ". Il apparaîtra dans l'onglet Résumés de chaque document."
+                meta["mode"] = "resume"
+                meta["langue"] = "fr"                    # les résumés sont rédigés en français
+                yield sse("token", {"t": text})
+            else:
+                query = question
+                last_user = next((m["content"] for m in reversed(history) if m["role"] == "user"), None)
+                if last_user and len(question.split()) < 7:
+                    query = f"{last_user}\n{question}"
+                small = providers.CURRENT["context"] < 8000
+                k = 5 if small else min(10, max(settings.top_k, 2 * len(ready) + 2))
+                labels = {d["id"]: d["label"] for d in ready}
+                names = {d["id"]: d["name"] for d in ready}
+                hits = retrieval.search_multi(db, [d["id"] for d in ready], query, k=k,
+                                              per_doc=3 if small else 4, min_similarity=settings.min_similarity)
+                meta["sources"] = [{"doc": labels[h.doc_id], "doc_id": h.doc_id, "page": h.page_no,
+                                    "section": h.section, "extrait": h.text[:400],
+                                    "similarite": round(h.similarity, 3)} for h in hits]
+                yield sse("sources", meta["sources"])
+                if not hits:
+                    text = (rag.ABSENT_MULTI + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                            if lang == "fr" else langues.LANGUES[lang][2])
+                    meta["absent"] = True
+                    yield sse("token", {"t": text})
+                else:
+                    msgs = rag.build_messages_multi(question, [(h.doc_id, h) for h in hits], labels, names, history, lang=lang)
+                    raw = ""
+                    for piece in llm.chat_stream(msgs, max_tokens=settings.max_answer_tokens + 300):
+                        raw += piece
+                        yield sse("token", {"t": piece})
+                    if not raw.strip():
+                        raise llm.LlmUnavailable("le modèle n'a renvoyé aucun texte (réponse interrompue). Réessayez.")
+                    raw, cut = rag.strip_unrequested_interpretation(raw, question)
+                    if cut:
+                        meta["interpretation_retiree"] = True
+                    allowed = {(labels[h.doc_id], h.page_no) for h in hits}
+                    checked = rag.check_answer_multi(raw, allowed, hits)
+                    pages_by_label = {}
+                    for d in ready:
+                        pages_by_label[d["label"]] = {r["page_no"]: r["text"] for r in
+                                                      db.all("SELECT page_no, text FROM pages WHERE doc_id=?", (d["id"],))}
+                    g = rag.ground_multi(checked.text, pages_by_label)
+                    text = g.text
+                    got = langues.check_lang(text, lang)
+                    if got != lang:
+                        meta["langue"] = got
+                        meta["langue_demandee"] = langue
+                    flags = list(checked.flags)
+                    if g.corrections:
+                        flags.append("citations_corrigees")
+                    if g.unfound_numbers:
+                        flags.append("chiffres_non_trouves")
+                    cited = sorted({(f"D{m.group(1)}", int(m.group(2))) for m in rag.CITE_MULTI.finditer(text)},
+                                   key=lambda x: (int(x[0][1:]), x[1]))
+                    meta.update({"citations": [{"doc": d, "page": p} for d, p in cited],
+                                 "documents_cites": sorted({d for d, _ in cited}, key=lambda x: int(x[1:])),
+                                 "pages_invalides": checked.invalid, "corrections": g.corrections,
+                                 "chiffres_non_trouves": g.unfound_numbers, "absent": checked.absent, "flags": flags})
+        except llm.LlmUnavailable as e:
+            meta["flags"].append("erreur")
+            text = (text + "\n\n" if text else "") + f"Le moteur d'IA ne répond pas : {e}"
+            yield sse("error", {"detail": str(e)})
+        yield _save_answer(conv, text, meta, t0)
+
     @app.post("/api/conversations/{cid}/ask")
     def ask(cid: str, req: AskReq):
         conv = conv_or_404(cid)
@@ -468,11 +680,11 @@ def create_app(start_workers: bool = True) -> FastAPI:
         if conv["title"] == "Nouvelle conversation":
             db.run("UPDATE conversations SET title=? WHERE id=?", (q[:70] + ("…" if len(q) > 70 else ""), cid))
         db.log("question", {"conversation": cid})
-        return StreamingResponse(_detached(answer_stream(conv, q)), media_type="text/event-stream",
+        return StreamingResponse(_detached(answer_stream(conv, q, req.langue, req.mode)), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.post("/api/conversations/{cid}/regenerate")
-    def regenerate(cid: str):
+    def regenerate(cid: str, req: RegenReq | None = None):
         conv = conv_or_404(cid)
         msgs = messages_of(cid)
         if not msgs:
@@ -483,18 +695,28 @@ def create_app(start_workers: bool = True) -> FastAPI:
         last_q = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), None)
         if not last_q:
             raise HTTPException(400, "Aucune question à reprendre.")
-        return StreamingResponse(_detached(answer_stream(conv, last_q)), media_type="text/event-stream",
+        return StreamingResponse(_detached(answer_stream(conv, last_q, req.langue if req else None)), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/conversations/{cid}/export")
     def export_conv(cid: str):
         c = conv_or_404(cid)
-        doc = db.one("SELECT name FROM documents WHERE id=?", (c["doc_id"],))
-        lines = [f"# {c['title']}", "", f"Document : {doc['name'] if doc else '?'}  ",
-                 f"Exporté le {time.strftime('%d/%m/%Y %H:%M')} depuis DocVault", ""]
+        if c["multi"]:
+            names = {d["label"]: d["name"] for d in c["documents"]}
+            lines = [f"# {c['title']}", "", "Documents :", *[f"- {lab} : {n}" for lab, n in names.items()], "",
+                     f"Exporté le {time.strftime('%d/%m/%Y %H:%M')} depuis DocVault", ""]
+        else:
+            doc = db.one("SELECT name FROM documents WHERE id=?", (c["doc_id"],))
+            names = {}
+            lines = [f"# {c['title']}", "", f"Document : {doc['name'] if doc else '?'}  ",
+                     f"Exporté le {time.strftime('%d/%m/%Y %H:%M')} depuis DocVault", ""]
         for m in messages_of(cid):
             who = "Vous" if m["role"] == "user" else "DocVault"
-            lines += [f"## {who}", "", m["content"], ""]
+            content = m["content"]
+            if names:   # [D1, p. 3] -> [Nom du fichier, p. 3]
+                content = rag.CITE_MULTI.sub(lambda x: f"[{names.get('D' + x.group(1), 'D' + x.group(1))}, p. {x.group(2)}"
+                                             + (f"-{x.group(3)}]" if x.group(3) else "]"), content)
+            lines += [f"## {who}", "", content, ""]
         name = services.safe_stem(c["title"]) + ".md"
         return Response("\n".join(lines), media_type="text/markdown; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})

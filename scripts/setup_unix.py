@@ -12,11 +12,17 @@ import os
 import re
 import sys
 import tarfile
+import time
 import urllib.request
 from pathlib import Path
 
 UA = {"User-Agent": "DocVault-setup"}
 LO_BASE = "https://download.documentfoundation.org/libreoffice/stable/"
+
+
+def log(msg: str, **kw) -> None:
+    """Ligne du journal d'installation, précédée de l'heure."""
+    print(f"[{time.strftime('%H:%M:%S')}]     {msg}", **kw)
 
 
 def _get(url: str, timeout: int = 60) -> bytes:
@@ -68,7 +74,7 @@ def check_sha(path: str, url_sha: str) -> None:
     got = sha256_of(path)
     if got != expected:
         sys.exit(f"Somme de contrôle incorrecte pour {Path(path).name}")
-    print("    Somme de contrôle SHA-256 vérifiée.")
+    log("Somme de contrôle SHA-256 vérifiée.")
 
 
 def _ar_members(data: bytes):
@@ -109,7 +115,7 @@ def extract_debs(archive: str, dest: str) -> None:
                     n += 1
     if not n:
         sys.exit("Aucun paquet trouvé dans l'archive LibreOffice.")
-    print(f"    {n} paquets extraits.")
+    log(f"{n} paquets extraits.")
 
 
 def models(profil: str, models_dir: str) -> None:
@@ -127,9 +133,9 @@ def models(profil: str, models_dir: str) -> None:
             return dest.exists() and (sha is None or sha256_of(str(dest)) == sha)
 
         if ok():
-            print(f"    {m['nom']} : déjà présent et vérifié.")
+            log(f"{m['nom']} : déjà présent et vérifié.")
         else:
-            print(f"    Téléchargement de {m['nom']} ({m['taille_go']} Go)…", flush=True)
+            log(f"Téléchargement de {m['nom']} ({m['taille_go']} Go)…", flush=True)
             tmp = dest.with_suffix(dest.suffix + ".part")
             urllib.request.urlretrieve(f"https://huggingface.co/{m['repo']}/resolve/main/{m['fichier']}", tmp)
             tmp.replace(dest)

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Cpu, Download, Loader2, TriangleAlert } from "lucide-react";
 import { api, type ActiveModel } from "../api";
 import { loadModels, useModels } from "../modelsStore";
+import { localeTag, t } from "../i18n";
+import { tb } from "../i18n/server";
 
 /** Petit sélecteur affiché sous la zone de question : change de modèle en un clic, sans quitter la conversation. */
 export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) => void }) {
@@ -25,8 +27,8 @@ export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) =>
   // pendant un chargement, on suit l'état jusqu'à ce que le modèle soit prêt
   useEffect(() => {
     if (active?.etat !== "chargement") return;
-    const t = setInterval(() => refresh().catch(() => undefined), 1500);
-    return () => clearInterval(t);
+    const timer = setInterval(() => refresh().catch(() => undefined), 1500);
+    return () => clearInterval(timer);
   }, [active?.etat, refresh]);
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) =>
   };
 
   const loading = active?.etat === "chargement";
-  const label = loading ? `Chargement de ${active?.cible?.nom ?? "…"}` : active?.nom || "Aucun modèle";
+  const label = loading ? t("Chargement de {v}", { v: active?.cible?.nom ?? "…" }) : active?.nom || t("Aucun modèle");
 
   return (
     <div className="relative" ref={box}>
@@ -60,31 +62,31 @@ export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) =>
         onClick={() => setOpen(!open)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title="Changer de modèle d'IA"
+        title={t("Changer de modèle d'IA")}
         className="flex max-w-[260px] items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-muted hover:bg-brand-soft hover:text-ink"
       >
         {loading ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : active?.etat === "erreur" ? <TriangleAlert className="size-3.5 shrink-0 text-amber-600" /> : <Cpu className="size-3.5 shrink-0" />}
         <span className="truncate">{label}</span>
         <ChevronDown className="size-3.5 shrink-0" />
       </button>
-      {error && <div className="absolute bottom-7 left-0 z-30 w-80 rounded-lg bg-red-50 p-2.5 text-xs text-red-800 shadow">{error}</div>}
+      {error && <div className="absolute bottom-7 start-0 z-30 w-80 rounded-lg bg-red-50 p-2.5 text-xs text-red-800 shadow">{error}</div>}
       {active?.etat === "erreur" && active.message && !open && (
-        <div className="mt-1 max-w-md text-[11.5px] text-amber-800">{active.message}</div>
+        <div className="mt-1 max-w-md text-[11.5px] text-amber-800">{tb(active.message)}</div>
       )}
       {open && (
-        <div role="listbox" className="absolute bottom-8 left-0 z-30 max-h-[420px] w-[340px] overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-lg">
+        <div role="listbox" className="absolute bottom-8 start-0 z-30 max-h-[420px] w-[340px] overflow-y-auto rounded-xl border border-line bg-white p-1.5 shadow-lg">
           {!info && (
             <div className="flex items-center gap-2 p-3 text-sm text-muted">
-              <Loader2 className="size-4 animate-spin" /> Recherche des modèles…
+              <Loader2 className="size-4 animate-spin" /> {" "}{t("Recherche des modèles…")}
             </div>
           )}
           {info?.fournisseurs
             .filter((p) => p.installes.length > 0)
             .map((p) => (
               <div key={p.id} className="mb-1">
-                <div className="px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <div className="px-2.5 pb-1 pt-2 text-[12px] font-semibold text-muted">
                   {p.nom}
-                  {!p.disponible && p.kind !== "integre" && " — ne répond pas"}
+                  {!p.disponible && p.kind !== "integre" && t(" — ne répond pas")}
                 </div>
                 {p.installes.map((m) => {
                   const current = active?.provider === p.id && active?.model === m.id;
@@ -95,10 +97,10 @@ export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) =>
                       aria-selected={current}
                       disabled={current || loading}
                       onClick={() => choose(p.id, m.id)}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm ${current ? "bg-brand-soft font-semibold text-ink" : "hover:bg-slate-50"} disabled:cursor-default`}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-start text-sm ${current ? "bg-brand-soft font-semibold text-ink" : "hover:bg-slate-50"} disabled:cursor-default`}
                     >
                       <span className="min-w-0 flex-1 truncate">{m.nom}</span>
-                      {m.taille_go ? <span className="shrink-0 text-xs text-muted">{m.taille_go.toLocaleString("fr-FR")} Go</span> : null}
+                      {m.taille_go ? <span className="shrink-0 text-xs text-muted">{t("{taille_go} Go", { taille_go: m.taille_go.toLocaleString(localeTag()) })}</span> : null}
                       {current && <Check className="size-4 shrink-0 text-brand" />}
                     </button>
                   );
@@ -107,10 +109,10 @@ export default function ModelPicker({ onState }: { onState?: (a: ActiveModel) =>
             ))}
           {info && (
             <a href="#/modeles" onClick={() => setOpen(false)} className="mt-1 flex items-center gap-2 border-t border-line px-2.5 pb-1.5 pt-2.5 text-sm font-medium text-brand hover:text-brand-dark">
-              <Download className="size-4" /> Télécharger d'autres modèles…
+              <Download className="size-4" /> {" "}{t("Télécharger d'autres modèles…")}
             </a>
           )}
-          <p className="px-2.5 pb-1 text-[11px] text-muted">La conversation continue avec le modèle choisi ; l'historique est conservé.</p>
+          <p className="px-2.5 pb-1 text-[11px] text-muted">{t("La conversation continue avec le modèle choisi ; l'historique est conservé.")}</p>
         </div>
       )}
     </div>

@@ -1,5 +1,68 @@
 # Historique des versions
 
+## 0.8.2 — 27 décembre 2026
+
+- **Journal d'installation horodaté** (Windows, Linux, macOS) : la date de lancement en tête, l'heure devant chaque
+  ligne, la durée de chaque étape à sa fin (« Étape 5/8 terminée après 2 min 14 s », ou « interrompue » en cas
+  d'erreur) et un récapitulatif final : heure de début, durée et nom de chaque étape, durée totale. Le récapitulatif
+  s'affiche aussi quand l'installation échoue, pour voir où elle s'est arrêtée.
+- Page Architecture : les titres des briques ne débordent plus (« Recherche sémantique ») ; un texte trop long
+  rétrécit automatiquement pour tenir dans sa brique, y compris dans les autres langues.
+
+## 0.8.1 — 27 décembre 2026
+
+- **Page Architecture animée** : la vue d'ensemble devient un schéma interactif des briques (interface, API, file de
+  tâches, modèle de langage, recherche sémantique, OCR, conversions, outils PDF, base SQLite, dossier data). Trois
+  scénarios à suivre étape par étape : importer un document, poser une question, utiliser un outil PDF. Un point
+  lumineux parcourt chaque échange et une légende explique ce qui se passe.
+- Lecture automatique quand le schéma est visible (pause hors de l'écran), boutons étape précédente / lecture-pause /
+  étape suivante / recommencer. Sur téléphone, le schéma défile tout seul vers l'échange en cours.
+- Si le système demande de réduire les animations, rien ne bouge seul : on avance avec les boutons.
+- **Page Outils** : effet au survol (et au clavier) sur chaque carte — elle se soulève, l'icône se colore et une flèche
+  apparaît. Les outils indisponibles restent sans effet.
+- Le schéma est traduit en anglais ; les autres langues l'affichent en français pour l'instant.
+
+## 0.8.0 — 25 décembre 2026
+
+- **Interface en 18 langues**, au choix dans le menu (bouton de langue en bas à gauche) : français, anglais, espagnol,
+  portugais, allemand, italien, arabe, chinois simplifié, hindi, et **9 langues africaines** : kiswahili, haoussa,
+  yoruba, amharique, zoulou, bambara, wolof, songhay (koyraboro senni), lingala. Le choix est mémorisé.
+- Les langues traduites sans relecture par un locuteur sont signalées « à relire » (point orange) ; le songhay n'est
+  que partiellement traduit, ce que le sélecteur indique (pourcentage). Les fichiers de traduction sont de simples
+  fichiers texte, faciles à corriger : voir docs/TRADUCTIONS.md.
+- Arabe affiché de droite à gauche (menu, mise en page, onglets) ; dates et nombres au format de la langue.
+- Messages du serveur (progression des analyses, erreurs) traduits dans l'interface.
+- **Réponses de l'IA dans la langue choisie** quand le modèle la maîtrise : anglais, espagnol, portugais, allemand,
+  italien, arabe, chinois, hindi, kiswahili (vérifié avec Gemma 4 E2B). Pour les autres langues, et quand un modèle
+  ignore la consigne (constaté avec Ministral 3 3B), la réponse reste en français et un encadré le dit.
+- Les citations, la vérification des pages et le contrôle des chiffres fonctionnent quelle que soit la langue
+  (séparateur des milliers à l'anglaise « 11,033 » reconnu) ; « information absente » reconnue dans chaque langue.
+- Le bouton « Résume-moi… » fonctionne dans toutes les langues de l'interface (les résumés restent rédigés en
+  français pour l'instant, ce qui est indiqué).
+- Tests : 69 tests automatiques (3 nouveaux : fichiers de langue, règles de langue, question dans une autre langue) ;
+  essais réels avec les deux modèles installés ; parcours de l'interface en 6 langues dont l'arabe.
+
+## 0.7.0 — 25 décembre 2026
+
+- **Questions sur plusieurs documents à la fois** (lot 2). Nouvelle page **Croiser des documents** : choisissez jusqu'à
+  20 documents, posez une question ; DocVault cherche dans chacun et répond en citant le document et la page, par
+  exemple « D2 · Devis travaux cuisine · p. 1 ». Un clic sur une citation affiche la page à côté de la réponse.
+- Chaque document garde son étiquette (D1, D2…) et sa couleur pendant toute la conversation, même si l'on en retire ou
+  en ajoute. Les vérifications de la version simple s'appliquent document par document : citations inventées retirées,
+  page corrigée d'après le texte du bon document, nombres absents de tous les documents signalés.
+- La recherche prend des passages dans chaque document pertinent (et pas seulement dans le plus bavard) ; un document
+  encore en cours d'analyse est interrogé dès que son texte est extrait, et un document illisible est signalé.
+- « Résume-moi l'ensemble de ces documents » renvoie le résumé de chacun.
+- Depuis **Mes documents**, cochez plusieurs documents puis **Interroger ensemble** ; depuis un document, **Croiser avec
+  d'autres**. L'accueil propose de commencer avec les documents les plus récents.
+- Conversations multi-documents exportables (les étiquettes sont remplacées par les noms des fichiers). Supprimer un
+  document le retire des conversations ; une conversation sans document est supprimée.
+- **Interface redessinée** : police Instrument Sans incluse dans l'application (aucun appel à Internet), menu regroupé
+  (vos documents / ce poste), accueil revu, titres et cartes plus lisibles, intitulés de section sans majuscules.
+- Base de données migrée automatiquement au premier démarrage (conversations existantes conservées).
+- Tests : 66 tests automatiques (4 nouveaux) ; essai réel avec trois documents immobiliers et le vrai modèle ; parcours
+  de l'interface dans Chrome, sans erreur JavaScript.
+
 ## 0.6.3 — 23 décembre 2026
 
 - **Confirmations dans DocVault** : la fenêtre du navigateur « 127.0.0.1 indique… » est remplacée partout par une boîte

@@ -180,8 +180,8 @@ def make_pdf_bytes() -> bytes:
         return Path(make_pdf(Path(d) / "c.pdf")).read_bytes()
 
 
-def ask(c, cid, question):
-    with c.stream("POST", f"/api/conversations/{cid}/ask", json={"question": question}) as r:
+def ask(c, cid, question, **extra):
+    with c.stream("POST", f"/api/conversations/{cid}/ask", json={"question": question, **extra}) as r:
         lines = list(r.iter_lines())
     for i, line in enumerate(lines):
         if line == "event: final":
