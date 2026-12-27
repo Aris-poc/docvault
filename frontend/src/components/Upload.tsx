@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileUp, Loader2 } from "lucide-react";
 import { api, upload, type UploadResult } from "../api";
+import { localeTag, t } from "../i18n";
 
 type Props = {
   analyze: boolean;
@@ -35,7 +36,7 @@ export default function Upload({ analyze, multiple = true, compact = false, onDo
       setErrors(res.filter((r) => r.error));
       onDone(res);
     } catch (e) {
-      setErrors([{ name: "Envoi", error: (e as Error).message }]);
+      setErrors([{ name: t("Envoi"), error: (e as Error).message }]);
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -65,9 +66,9 @@ export default function Upload({ analyze, multiple = true, compact = false, onDo
       >
         {busy ? <Loader2 className="size-7 animate-spin text-brand" /> : <FileUp className="size-7 text-brand" />}
         <div className="font-semibold">
-          {busy ? `Envoi… ${Math.round(progress * 100)} %` : multiple ? "Déposez vos PDF ici" : "Déposez un PDF ici"}
+          {busy ? t("Envoi… {p} %", { p: Math.round(progress * 100) }) : multiple ? t("Déposez vos PDF ici") : t("Déposez un PDF ici")}
         </div>
-        {!busy && <div className="text-sm text-muted">ou cliquez pour parcourir · PDF jusqu'à {limits.mo} Mo et {limits.pages.toLocaleString("fr-FR")} pages</div>}
+        {!busy && <div className="text-sm text-muted">{t("ou cliquez pour parcourir · PDF jusqu'à {mo} Mo et {pages} pages", { mo: limits.mo, pages: limits.pages.toLocaleString(localeTag()) })}</div>}
         <input ref={input} type="file" accept="application/pdf,.pdf" multiple={multiple} hidden onChange={(e) => send(e.target.files)} />
       </div>
       {errors.length > 0 && (

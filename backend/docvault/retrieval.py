@@ -120,3 +120,30 @@ def search(db: Database, doc_id: str, question: str, k: int = 6,
         hits.append(Hit(cid, r["doc_id"], r["page_no"], r["section"], r["text"],
                         sims.get(cid, 0.0), fts_ranks.get(cid), s))
     return hits
+
+
+def search_multi(db: Database, doc_ids: list[str], question: str, k: int = 8,
+                 per_doc: int = 4, min_similarity: float = 0.0) -> list[Hit]:
+    """Recherche dans plusieurs documents : un seul calcul du vecteur de la question, puis les meilleurs passages
+    de chaque document, pris à tour de rôle (le document le plus pertinent d'abord) pour que chaque document
+    pertinent soit représenté, même s'il est petit à côté d'un gros."""
+    if not doc_ids:
+        return []
+    qv = None
+    if any(len(vectors.get(db, d)[0]) for d in doc_ids):
+        qv = llm.embed([question])[0]
+    per: list[list[Hit]] = []
+    for d in doc_ids:
+        hs = [h for h in search(db, d, question, k=per_doc, query_vec=qv)
+              if h.similarity >= min_similarity or h.fts_rank is not None]
+        if hs:
+            per.append(hs)
+    per.sort(key=lambda hs: -max(h.similarity for h in hs))
+    out: list[Hit] = []
+    rank = 0
+    while len(out) < k and any(rank < len(hs) for hs in per):
+        for hs in per:
+            if rank < len(hs) and len(out) < k:
+                out.append(hs[rank])
+        rank += 1
+    return out

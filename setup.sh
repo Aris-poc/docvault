@@ -18,6 +18,7 @@ mkdir -p "$RT" "$MODELS" "$DATA/logs"
 LOG="$DATA/logs/setup.log"
 exec 3>&1 4>&2
 exec > >(tee -a "$LOG") 2>&1
+echo "Installation lancée le $(date '+%d/%m/%Y à %H:%M:%S')"
 
 PROFIL="${PROFIL:-}"; BACKEND="${BACKEND:-auto}"; SANS_OFFICE="${SANS_OFFICE:-}"; AVEC_OFFICE="${AVEC_OFFICE:-}"; NO_START="${NO_START:-}"
 while [ $# -gt 0 ]; do
@@ -33,10 +34,34 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-say()  { printf '\n\033[36m[%s] %s\033[0m\n' "$1" "$2"; }
-info() { printf '    %s\n' "$*"; }
-warn() { printf '    \033[33mATTENTION : %s\033[0m\n' "$*"; }
-fail() { printf '\n\033[31mERREUR : %s\033[0m\n    Journal complet : %s\n' "$*" "$LOG"; exit 1; }
+# Horodatage : chaque ligne porte l'heure, chaque étape sa durée, et un récapitulatif termine le journal.
+T0=$(date +%s); STEP_N=(); STEP_NOM=(); STEP_DEB=(); STEP_DUR=()
+now() { date +%H:%M:%S; }
+hms() { date -d "@$1" +%H:%M:%S 2>/dev/null || date -r "$1" +%H:%M:%S; }   # GNU (Linux) ou BSD (macOS)
+duree() { if [ "$1" -lt 60 ]; then printf '%d s' "$1"; else printf '%d min %02d s' $(($1 / 60)) $(($1 % 60)); fi; }
+end_step() {
+  local i=$((${#STEP_N[@]} - 1))
+  [ "$i" -ge 0 ] && [ -z "${STEP_DUR[$i]:-}" ] || return 0
+  STEP_DUR[$i]=$(( $(date +%s) - STEP_DEB[$i] ))
+  printf '\033[90m[%s]     Étape %s %s après %s\033[0m\n' "$(now)" "${STEP_N[$i]}" "${1:-terminée}" "$(duree "${STEP_DUR[$i]}")"
+}
+recap() {
+  end_step "${1:-terminée}"
+  printf '\nRécapitulatif (début, durée, étape) :\n'
+  local i
+  for i in "${!STEP_N[@]}"; do
+    printf '    %s  [%s]  %-11s %s\n' "$(hms "${STEP_DEB[$i]}")" "${STEP_N[$i]}" "$(duree "${STEP_DUR[$i]}")" "${STEP_NOM[$i]}"
+  done
+  printf '    Durée totale : %s (de %s à %s)\n' "$(duree $(( $(date +%s) - T0 )))" "$(hms "$T0")" "$(now)"
+}
+say()  {
+  end_step
+  STEP_N+=("$1"); STEP_NOM+=("$2"); STEP_DEB+=("$(date +%s)"); STEP_DUR+=("")
+  printf '\n\033[36m[%s] [%s] %s\033[0m\n' "$(now)" "$1" "$2"
+}
+info() { printf '[%s]     %s\n' "$(now)" "$*"; }
+warn() { printf '[%s]     \033[33mATTENTION : %s\033[0m\n' "$(now)" "$*"; }
+fail() { printf '\n\033[31m[%s] ERREUR : %s\033[0m\n' "$(now)" "$*"; recap interrompue; printf '    Journal complet : %s\n' "$LOG"; exit 1; }
 free_go() { df -Pk "$ROOT" | awk 'NR==2 { printf "%.1f", $4/1048576 }'; }
 fr() { printf '%s' "${1/./,}"; }                                 # 6.8 -> 6,8
 ge() { awk -v a="$1" -v b="$2" 'BEGIN { exit !(a >= b) }'; }   # comparaison de décimaux
@@ -264,7 +289,8 @@ DV_LLAMA="$LLAMA" DV_LLAMA_ARGS="$LLAMA_ARGS" DV_BACKEND="$USED_BACKEND" DV_PROF
 DV_SOFFICE="$SOFFICE" DV_OFFICE_NOTE="$OFFICE_NOTE" "$PY" -I "$HELP" write-config "$DATA" "$MODELS" || fail "Écriture de la configuration impossible."
 chmod +x "$ROOT/start.sh" 2>/dev/null || true
 info "Configuration écrite dans data/config.json"
-printf '\n\033[32mInstallation terminée.\033[0m\n'
+recap
+printf '\n\033[32m[%s] Installation terminée.\033[0m\n' "$(now)"
 info "Pour démarrer DocVault plus tard : ./start.sh"
 info "Journal de l'installation : data/logs/setup.log"
 
