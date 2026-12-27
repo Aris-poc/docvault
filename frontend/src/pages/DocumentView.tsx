@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FileDown, Loader2, MessageSquarePlus, MessagesSquare,
+  AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, Copy, Download, FileDown, Languages, Loader2, MessageSquarePlus, MessagesSquare,
   RefreshCw, Send, ShieldAlert, Sparkles, Square, SquarePen, Trash2,
 } from "lucide-react";
 import { api, fmtDate, fmtSize, stream, type ActiveModel, type Conversation, type Doc, type Message, type Source, type SummaryItem } from "../api";
@@ -9,20 +9,22 @@ import ModelPicker from "../components/ModelPicker";
 import Markdown from "../components/Markdown";
 import { ConfirmDialog, Progress, StatusBadge } from "../components/ui";
 import { shortName, tabVar } from "../lib/tabs";
+import { localeTag, t, tn, getLang, LANGS } from "../i18n";
+import { tb } from "../i18n/server";
 
 const SUMMARY_HELP: Record<string, string> = {
-  fiche: "La carte d'identité du document : type, sujet, langue, personnes citées, dates, montants. Rédigée automatiquement après l'analyse.",
-  court: "L'essentiel en un paragraphe, pour savoir en un coup d'œil de quoi parle le document.",
-  detaille: "Un résumé structuré partie par partie, pour les documents longs ou techniques.",
-  points: "Les points les plus importants sous forme de liste, du plus au moins important.",
+  fiche: t("La carte d'identité du document : type, sujet, langue, personnes citées, dates, montants. Rédigée automatiquement après l'analyse."),
+  court: t("L'essentiel en un paragraphe, pour savoir en un coup d'œil de quoi parle le document."),
+  detaille: t("Un résumé structuré partie par partie, pour les documents longs ou techniques."),
+  points: t("Les points les plus importants sous forme de liste, du plus au moins important."),
 };
 
 const SUGGESTIONS = [
-  "Quels sont les points les plus importants ?",
-  "Quelles sont les obligations mentionnées ?",
-  "Extrais toutes les dates importantes.",
-  "Quels montants sont mentionnés ?",
-  "Identifie les risques.",
+  t("Quels sont les points les plus importants ?"),
+  t("Quelles sont les obligations mentionnées ?"),
+  t("Extrais toutes les dates importantes."),
+  t("Quels montants sont mentionnés ?"),
+  t("Identifie les risques."),
 ];
 
 export default function DocumentView({ id, initialTab }: { id: string; initialTab?: string }) {
@@ -37,48 +39,48 @@ export default function DocumentView({ id, initialTab }: { id: string; initialTa
   }, [load]);
   useEffect(() => {
     if (!doc || (doc.status !== "en_attente" && doc.status !== "indexation")) return;
-    const t = setInterval(load, 2000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 2000);
+    return () => clearInterval(timer);
   }, [doc, load]);
 
   if (error) return <div className="p-10 text-brand-dark">{error}</div>;
-  if (!doc) return <div className="p-10 text-muted">Chargement…</div>;
+  if (!doc) return <div className="p-10 text-muted">{t("Chargement…")}</div>;
 
   const cite = (p: number) => setPage(Math.min(Math.max(1, p), doc.pages));
 
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-line bg-white px-4 py-3 lg:px-6">
-        <button className="btn-ghost -ml-2 px-2" onClick={() => go("/documents")} aria-label="Retour aux documents">
+        <button className="btn-ghost -ms-2 px-2" onClick={() => go("/documents")} aria-label={t("Retour aux documents")}>
           <ArrowLeft className="size-5" />
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[17px] font-bold">{doc.name}</h1>
           <div className="text-xs text-muted">
-            {doc.pages} pages · {fmtSize(doc.size)}
+            {t("{pages} pages · {v}", { pages: doc.pages, v: fmtSize(doc.size) })}
           </div>
         </div>
         {(doc.status === "pret" || !!doc.indexed || !!doc.texte_pret) && (
-          <a className="btn-outline" href={`#/assistant/nouveau/${doc.id}`} title="Poser une question à ce document et à d'autres en même temps">
-            <MessagesSquare className="size-4" /> Croiser avec d'autres
+          <a className="btn-outline" href={`#/assistant/nouveau/${doc.id}`} title={t("Poser une question à ce document et à d'autres en même temps")}>
+            <MessagesSquare className="size-4" /> {" "}{t("Croiser avec d'autres")}
           </a>
         )}
         {doc.pages > 0 && (
           <a className="btn-outline" href={`#/editeur/${doc.id}`}>
-            <SquarePen className="size-4" /> Éditer
+            <SquarePen className="size-4" /> {" "}{t("Éditer")}
           </a>
         )}
         <StatusBadge doc={doc} />
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(380px,520px)]">
         <PageViewer doc={doc} page={page} setPage={cite} />
-        <section className="flex min-h-[70vh] flex-col border-l border-line bg-white lg:min-h-0">
+        <section className="flex min-h-[70vh] flex-col border-s border-line bg-white lg:min-h-0">
           <div className="flex border-b border-line px-2" role="tablist">
             {(
               [
-                ["chat", "Assistant"],
-                ["resumes", "Résumés"],
-                ["infos", "Informations"],
+                ["chat", t("Assistant")],
+                ["resumes", t("Résumés")],
+                ["infos", t("Informations")],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -95,7 +97,7 @@ export default function DocumentView({ id, initialTab }: { id: string; initialTa
           {doc.status === "indexation" && doc.texte_pret && tab !== "infos" ? (
             <div className="flex items-center gap-2 border-b border-sky-100 bg-sky-50 px-4 py-2 text-[12.5px] text-sky-900">
               <Loader2 className="size-3.5 shrink-0 animate-spin" />
-              <span>Index sémantique en construction ({Math.round(doc.progress * 100)} %) : vous pouvez déjà poser vos questions ; les réponses s'affineront une fois l'index terminé.</span>
+              <span>{t("Index sémantique en construction ({p} %) : vous pouvez déjà poser vos questions ; les réponses s'affineront une fois l'index terminé.", { p: Math.round(doc.progress * 100) })}</span>
             </div>
           ) : null}
           {doc.status !== "pret" && !(doc.status === "indexation" && doc.texte_pret) && tab !== "infos" ? (
@@ -118,22 +120,22 @@ function NotReady({ doc, onAnalyze }: { doc: Doc; onAnalyze: () => void }) {
     return (
       <div className="p-6">
         <div className="mb-2 flex items-center gap-2 font-semibold">
-          <Loader2 className="size-4 animate-spin text-brand" /> Analyse du document en cours
+          <Loader2 className="size-4 animate-spin text-brand" /> {" "}{t("Analyse du document en cours")}
         </div>
         <Progress value={doc.progress} />
-        <p className="mt-2 text-sm text-muted">{doc.message ?? "En attente"} — vous pouvez déjà parcourir les pages. L'assistant sera disponible dès que le texte sera extrait, sans attendre la fin de l'indexation.</p>
+        <p className="mt-2 text-sm text-muted">{tb(doc.message) || t("En attente")}. {t("Vous pouvez déjà parcourir les pages. L'assistant sera disponible dès que le texte sera extrait, sans attendre la fin de l'indexation.")}</p>
       </div>
     );
   return (
     <div className="p-6">
       {doc.status === "erreur" && (
         <p className="mb-3 flex gap-2 text-sm text-red-800">
-          <AlertTriangle className="size-4 shrink-0" /> {doc.message}
+          <AlertTriangle className="size-4 shrink-0" /> {tb(doc.message)}
         </p>
       )}
-      <p className="mb-4 text-sm text-muted">Ce document n'est pas encore analysé par l'IA. L'analyse le découpe et l'indexe localement, puis prépare sa fiche.</p>
+      <p className="mb-4 text-sm text-muted">{t("Ce document n'est pas encore analysé par l'IA. L'analyse le découpe et l'indexe localement, puis prépare sa fiche.")}</p>
       <button className="btn-primary" onClick={() => api.post(`/api/documents/${doc.id}/analyze`).then(onAnalyze)}>
-        <Sparkles className="size-4" /> Analyser avec l'IA
+        <Sparkles className="size-4" /> {" "}{t("Analyser avec l'IA")}
       </button>
     </div>
   );
@@ -159,7 +161,7 @@ function PageViewer({ doc, page, setPage }: { doc: Doc; page: number; setPage: (
   return (
     <div className="flex min-h-[60vh] flex-col bg-[#e9eaee] lg:min-h-0">
       <div className="flex items-center justify-center gap-2 border-b border-line bg-white/70 px-3 py-2">
-        <button className="btn-ghost px-2" onClick={() => setPage(page - 1)} disabled={page <= 1} aria-label="Page précédente">
+        <button className="btn-ghost px-2" onClick={() => setPage(page - 1)} disabled={page <= 1} aria-label={t("Page précédente")}>
           <ChevronLeft className="size-5" />
         </button>
         <form
@@ -169,25 +171,25 @@ function PageViewer({ doc, page, setPage }: { doc: Doc; page: number; setPage: (
           }}
           className="flex items-center gap-1.5 text-sm"
         >
-          Page
-          <input value={input} onChange={(e) => setInput(e.target.value)} className="w-14 rounded-md border border-line px-2 py-1 text-center" aria-label="Numéro de page" />
-          sur {doc.pages}
+          {t("Page")}
+          <input value={input} onChange={(e) => setInput(e.target.value)} className="w-14 rounded-md border border-line px-2 py-1 text-center" aria-label={t("Numéro de page")} />
+          {t("sur {pages}", { pages: doc.pages })}
         </form>
-        <button className="btn-ghost px-2" onClick={() => setPage(page + 1)} disabled={page >= doc.pages} aria-label="Page suivante">
+        <button className="btn-ghost px-2" onClick={() => setPage(page + 1)} disabled={page >= doc.pages} aria-label={t("Page suivante")}>
           <ChevronRight className="size-5" />
         </button>
       </div>
       <div className="flex min-h-0 flex-1">
-        <div ref={strip} className="hidden w-28 shrink-0 overflow-y-auto border-r border-line bg-white/50 p-2 xl:block">
+        <div ref={strip} className="hidden w-28 shrink-0 overflow-y-auto border-e border-line bg-white/50 p-2 xl:block">
           {Array.from({ length: doc.pages }, (_, i) => i + 1).map((p) => (
             <button key={p} data-p={p} onClick={() => setPage(p)} className={`mb-2 block w-full rounded-md p-1 text-center text-xs ${p === page ? "bg-brand-soft ring-2 ring-brand" : "hover:bg-white"}`}>
-              <img src={`/api/documents/${doc.id}/pages/${p}.png?w=200`} loading="lazy" alt={`Miniature page ${p}`} className="mx-auto mb-1 aspect-[1/1.414] w-full bg-white object-contain shadow-sm" />
+              <img src={`/api/documents/${doc.id}/pages/${p}.png?w=200`} loading="lazy" alt={t("Miniature page {p}", { p })} className="mx-auto mb-1 aspect-[1/1.414] w-full bg-white object-contain shadow-sm" />
               {p}
             </button>
           ))}
         </div>
         <div className="min-w-0 flex-1 overflow-auto p-4">
-          <img key={page} src={`/api/documents/${doc.id}/pages/${page}.png?w=900`} alt={`Page ${page}`} className="mx-auto w-full max-w-[900px] bg-white shadow-md" />
+          <img key={page} src={`/api/documents/${doc.id}/pages/${page}.png?w=900`} alt={t("Page {page}", { page })} className="mx-auto w-full max-w-[900px] bg-white shadow-md" />
         </div>
       </div>
     </div>
@@ -223,8 +225,8 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
   }, []);
   useEffect(() => {
     if (!pending || busy || !conv) return;
-    const t = setInterval(() => open(conv), 3000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => open(conv), 3000);
+    return () => clearInterval(timer);
   }, [pending, busy, conv, open]);
 
   useEffect(() => {
@@ -269,18 +271,18 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
     }
   }
 
-  async function ask(q: string) {
+  async function ask(q: string, mode?: "resume") {
     const question = q.trim();
     if (!question || busy) return;
     setDraft("");
     const c = await ensureConv();
-    await run(`/api/conversations/${c.id}/ask`, { question }, { id: "tmp" + Date.now(), role: "user", content: question, meta: null, created_at: Date.now() / 1000 });
+    await run(`/api/conversations/${c.id}/ask`, { question, langue: getLang(), mode }, { id: "tmp" + Date.now(), role: "user", content: question, meta: null, created_at: Date.now() / 1000 });
   }
 
   async function regenerate() {
     if (!conv || busy) return;
     setMessages((m) => (m[m.length - 1]?.role === "assistant" ? m.slice(0, -1) : m));
-    await run(`/api/conversations/${conv.id}/regenerate`, {});
+    await run(`/api/conversations/${conv.id}/regenerate`, { langue: getLang() });
   }
 
   async function newConv() {
@@ -301,8 +303,8 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ConfirmDialog open={askDelete} title="Supprimer cette conversation ?" onCancel={() => setAskDelete(false)} onConfirm={deleteConv}>
-        « {conv?.title ?? "Conversation"} » et toutes ses questions et réponses seront supprimées. Le document et ses résumés sont conservés.
+      <ConfirmDialog open={askDelete} title={t("Supprimer cette conversation ?")} onCancel={() => setAskDelete(false)} onConfirm={deleteConv}>
+        {t("« {titre} » et toutes ses questions et réponses seront supprimées. Le document et ses résumés sont conservés.", { titre: conv?.title ?? t("Conversation") })}
       </ConfirmDialog>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
         <select
@@ -313,24 +315,24 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             if (c) open(c);
             else newConv();
           }}
-          aria-label="Conversation"
+          aria-label={t("Conversation")}
         >
-          <option value="">Nouvelle conversation</option>
+          <option value="">{t("Nouvelle conversation")}</option>
           {convs.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.title} · {fmtDate(c.updated_at)}
+              {t(c.title)} · {fmtDate(c.updated_at)}
             </option>
           ))}
         </select>
-        <button className="btn-ghost px-2" onClick={newConv} title="Nouvelle conversation" aria-label="Nouvelle conversation">
+        <button className="btn-ghost px-2" onClick={newConv} title={t("Nouvelle conversation")} aria-label={t("Nouvelle conversation")}>
           <MessageSquarePlus className="size-4" />
         </button>
         {conv && (
           <>
-            <a className="btn-ghost px-2" href={`/api/conversations/${conv.id}/export`} title="Exporter (Markdown)" aria-label="Exporter">
+            <a className="btn-ghost px-2" href={`/api/conversations/${conv.id}/export`} title={t("Exporter (Markdown)")} aria-label={t("Exporter")}>
               <FileDown className="size-4" />
             </a>
-            <button className="btn-ghost px-2" onClick={() => setAskDelete(true)} title="Supprimer la conversation" aria-label="Supprimer la conversation">
+            <button className="btn-ghost px-2" onClick={() => setAskDelete(true)} title={t("Supprimer la conversation")} aria-label={t("Supprimer la conversation")}>
               <Trash2 className="size-4" />
             </button>
           </>
@@ -340,10 +342,10 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {messages.length === 0 && !live && (
           <div className="pt-4">
-            <p className="mb-3 text-sm text-muted">Posez une question sur ce document. Chaque réponse cite les pages utilisées ; cliquez sur une citation pour afficher la page.</p>
+            <p className="mb-3 text-sm text-muted">{t("Posez une question sur ce document. Chaque réponse cite les pages utilisées ; cliquez sur une citation pour afficher la page.")}</p>
             <div className="flex flex-wrap gap-2">
-              {["Résume-moi ce document", ...SUGGESTIONS].map((s) => (
-                <button key={s} onClick={() => ask(s)} className="rounded-full border border-line px-3 py-1.5 text-left text-sm hover:border-brand hover:bg-brand-soft">
+              {[t("Résume-moi ce document"), ...SUGGESTIONS].map((s, i) => (
+                <button key={s} onClick={() => ask(s, i === 0 ? "resume" : undefined)} className="rounded-full border border-line px-3 py-1.5 text-start text-sm hover:border-brand hover:bg-brand-soft">
                   {s}
                 </button>
               ))}
@@ -355,19 +357,19 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
         ))}
         {live && (
           <div className="mb-5">
-            {live.sources.length > 0 && <div className="mb-1 text-xs text-muted">Passages consultés : pages {[...new Set(live.sources.map((s) => s.page))].sort((a, b) => a - b).join(", ")}</div>}
+            {live.sources.length > 0 && <div className="mb-1 text-xs text-muted">{t("Passages consultés : pages")}{" "} {[...new Set(live.sources.map((s) => s.page))].sort((a, b) => a - b).join(", ")}</div>}
             {live.text ? (
               <Markdown text={live.text} onCite={onCite} />
             ) : (
               <div className="flex items-center gap-2 text-sm text-muted">
-                <Loader2 className="size-4 animate-spin" /> Recherche dans le document puis rédaction…
+                <Loader2 className="size-4 animate-spin" /> {" "}{t("Recherche dans le document puis rédaction…")}
               </div>
             )}
           </div>
         )}
         {pending && !live && (
           <div className="mb-4 flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="size-4 animate-spin" /> La réponse se termine en arrière-plan ; elle s'affichera ici et restera dans l'historique.
+            <Loader2 className="size-4 animate-spin" /> {" "}{t("La réponse se termine en arrière-plan ; elle s'affichera ici et restera dans l'historique.")}
           </div>
         )}
         {error && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -393,23 +395,23 @@ function Chat({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             }}
             rows={2}
             maxLength={4000}
-            placeholder="Votre question sur le document…"
+            placeholder={t("Votre question sur le document…")}
             className="max-h-40 min-h-[44px] flex-1 resize-none bg-transparent px-1 py-1 text-[15px] outline-none focus-visible:outline-none"
-            aria-label="Question"
+            aria-label={t("Question")}
           />
           {busy ? (
-            <button type="button" className="btn-outline" onClick={() => abort.current?.abort()} title="Arrêter l'affichage (la réponse sera quand même enregistrée)">
+            <button type="button" className="btn-outline" onClick={() => abort.current?.abort()} title={t("Arrêter l'affichage (la réponse sera quand même enregistrée)")}>
               <Square className="size-4" />
             </button>
           ) : (
-            <button type="submit" className="btn-primary" disabled={!draft.trim() || modelLoading} title={modelLoading ? "Modèle en cours de chargement" : "Envoyer (Entrée)"}>
+            <button type="submit" className="btn-primary" disabled={!draft.trim() || modelLoading} title={modelLoading ? t("Modèle en cours de chargement") : t("Envoyer (Entrée)")}>
               <Send className="size-4" />
             </button>
           )}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
           <ModelPicker onState={onModelState} />
-          <p className="text-[11.5px] text-muted">L'IA peut se tromper : vérifiez les pages citées. Rien ne quitte ce poste.</p>
+          <p className="text-[11.5px] text-muted">{t("L'IA peut se tromper : vérifiez les pages citées. Rien ne quitte ce poste.")}</p>
         </div>
       </form>
     </div>
@@ -425,7 +427,7 @@ export function Bubble({ m, onCite, canRegenerate, onRegenerate, docs, onCiteDoc
   if (m.role === "user")
     return (
       <div className="mb-4 flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-[15px] text-white">{m.content}</div>
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-ee-md bg-ink px-4 py-2.5 text-[15px] text-white">{m.content}</div>
       </div>
     );
   const meta = m.meta ?? {};
@@ -433,26 +435,35 @@ export function Bubble({ m, onCite, canRegenerate, onRegenerate, docs, onCiteDoc
   return (
     <div className="mb-6">
       <Markdown text={m.content} onCite={onCite} docs={docs} onCiteDoc={onCiteDoc} />
+      {meta.langue_demandee && (
+        <Notice icon={<Languages className="size-4" />}>
+          {t("Réponse en français : le modèle local ne rédige pas encore de façon fiable en {langue}.", { langue: LANGS.find((l) => l.code === meta.langue_demandee)?.name ?? meta.langue_demandee })}
+        </Notice>
+      )}
+      {meta.mode === "resume" && getLang() !== "fr" && (
+        <Notice icon={<Languages className="size-4" />}>{t("Les résumés sont rédigés en français pour l'instant.")}</Notice>
+      )}
       {flags.includes("injection_suspectee") && (
-        <Notice icon={<ShieldAlert className="size-4" />}>Un passage du document contient une instruction adressée à l'IA. Elle a été traitée comme du texte et ignorée.</Notice>
+        <Notice icon={<ShieldAlert className="size-4" />}>{t("Un passage du document contient une instruction adressée à l'IA. Elle a été traitée comme du texte et ignorée.")}</Notice>
       )}
       {(meta.pages_invalides?.length ?? 0) > 0 && (
         <Notice icon={<AlertTriangle className="size-4" />}>
-          {meta.pages_invalides!.length} référence(s) de page non vérifiable(s) ont été retirées de la réponse (p. {meta.pages_invalides!.join(", ")}).
+          {tn(meta.pages_invalides!.length, "Une référence non vérifiable a été retirée de la réponse : {liste}.", "{n} références non vérifiables ont été retirées de la réponse : {liste}.", { liste: meta.pages_invalides!.map((x) => (typeof x === "number" ? `p. ${x}` : x)).join(", ") })}
         </Notice>
       )}
       {(meta.corrections?.length ?? 0) > 0 && (
         <Notice icon={<AlertTriangle className="size-4" />}>
-          Contrôle automatique : {meta.corrections!.length} référence(s) de page corrigée(s) d'après le texte du document (
-          {meta.corrections!.map((c) => `${c.doc ? c.doc + " " : ""}p. ${c.de} → p. ${c.vers}`).join(", ")}).
+          {tn(meta.corrections!.length, "Contrôle automatique : une référence de page corrigée d'après le texte du document ({liste}).", "Contrôle automatique : {n} références de page corrigées d'après le texte du document ({liste}).", { liste: meta.corrections!.map((c) => `${c.doc ? c.doc + " " : ""}p. ${c.de} → p. ${c.vers}`).join(", ") })}
         </Notice>
       )}
       {(meta.chiffres_non_trouves?.length ?? 0) > 0 && (
         <Notice icon={<AlertTriangle className="size-4" />}>
-          Ces nombres n'apparaissent pas tels quels dans {meta.multi ? "les documents" : "le document"} (calcul ou erreur possible du modèle) : {meta.chiffres_non_trouves!.join(", ")}.
+          {meta.multi
+            ? t("Ces nombres n'apparaissent pas tels quels dans les documents (calcul ou erreur possible du modèle) : {liste}.", { liste: meta.chiffres_non_trouves!.join(", ") })
+            : t("Ces nombres n'apparaissent pas tels quels dans le document (calcul ou erreur possible du modèle) : {liste}.", { liste: meta.chiffres_non_trouves!.join(", ") })}
         </Notice>
       )}
-      {flags.includes("sans_citation") && <Notice icon={<AlertTriangle className="size-4" />}>Cette réponse ne cite aucune page : vérifiez-la dans le document.</Notice>}
+      {flags.includes("sans_citation") && <Notice icon={<AlertTriangle className="size-4" />}>{t("Cette réponse ne cite aucune page : vérifiez-la dans le document.")}</Notice>}
       <div className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted">
         <button
           className="btn-ghost px-2 py-1 text-xs"
@@ -463,21 +474,21 @@ export function Bubble({ m, onCite, canRegenerate, onRegenerate, docs, onCiteDoc
             })
           }
         >
-          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? "Copié" : "Copier"}
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? t("Copié") : t("Copier")}
         </button>
         {canRegenerate && (
           <button className="btn-ghost px-2 py-1 text-xs" onClick={onRegenerate}>
-            <RefreshCw className="size-3.5" /> Régénérer
+            <RefreshCw className="size-3.5" /> {" "}{t("Régénérer")}
           </button>
         )}
         {(meta.sources?.length ?? 0) > 0 && (
           <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setShowSources(!showSources)} aria-expanded={showSources}>
-            {showSources ? "Masquer" : "Voir"} les passages consultés ({meta.sources!.length})
+            {showSources ? t("Masquer les passages consultés ({n})", { n: meta.sources!.length }) : t("Voir les passages consultés ({n})", { n: meta.sources!.length })}
           </button>
         )}
         {(meta.duree_s !== undefined || meta.modele) && (
-          <span className="ml-auto" title={meta.fournisseur ? `Fournisseur : ${meta.fournisseur}` : undefined}>
-            {[meta.modele, meta.duree_s !== undefined ? `${meta.duree_s.toLocaleString("fr-FR")} s` : null].filter(Boolean).join(" · ")}
+          <span className="ms-auto" title={meta.fournisseur ? t("Fournisseur : {fournisseur}", { fournisseur: meta.fournisseur }) : undefined}>
+            {[meta.modele, meta.duree_s !== undefined ? `${meta.duree_s.toLocaleString(localeTag())} s` : null].filter(Boolean).join(" · ")}
           </span>
         )}
       </div>
@@ -487,8 +498,8 @@ export function Bubble({ m, onCite, canRegenerate, onRegenerate, docs, onCiteDoc
             <li key={i} className="rounded-lg border border-line bg-canvas p-2.5 text-[13px]">
               <button className="mb-1 font-semibold text-brand-dark hover:underline"
                 onClick={() => (s.doc && onCiteDoc ? onCiteDoc(s.doc, s.page) : onCite(s.page))}>
-                {s.doc && <span className="mr-1.5 rounded px-1.5 py-px text-[11.5px] text-white" style={{ background: tabVar(s.doc) }}>{s.doc}</span>}
-                {s.doc && docs?.[s.doc] ? `${shortName(docs[s.doc], 30)} · ` : ""}Page {s.page}
+                {s.doc && <span className="me-1.5 rounded px-1.5 py-px text-[11.5px] text-white" style={{ background: tabVar(s.doc) }}>{s.doc}</span>}
+                {s.doc && docs?.[s.doc] ? `${shortName(docs[s.doc], 30)} · ` : ""}{t("Page {page}", { page: s.page })}
                 {s.section ? ` · ${s.section}` : ""}
               </button>
               <div className="line-clamp-4 text-muted">{s.extrait}</div>
@@ -515,8 +526,8 @@ function Summaries({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
   }, [load]);
   useEffect(() => {
     if (!items.some((i) => i.job && i.job.status !== "erreur")) return;
-    const t = setInterval(load, 2000);
-    return () => clearInterval(t);
+    const timer = setInterval(load, 2000);
+    return () => clearInterval(timer);
   }, [items, load]);
 
   const cur = items.find((i) => i.kind === sel);
@@ -536,7 +547,7 @@ function Summaries({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
             className={`rounded-full px-3 py-1.5 text-sm font-medium ${sel === i.kind ? "bg-ink text-white" : "border border-line hover:bg-canvas"}`}
           >
             {i.label}
-            {i.summary && sel !== i.kind && <span className="ml-1.5 inline-block size-1.5 rounded-full bg-emerald-500 align-middle" />}
+            {i.summary && sel !== i.kind && <span className="ms-1.5 inline-block size-1.5 rounded-full bg-emerald-500 align-middle" />}
           </button>
         ))}
       </div>
@@ -545,10 +556,10 @@ function Summaries({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
         {!cur ? null : cur.job && cur.job.status !== "erreur" ? (
           <div>
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
-              <Loader2 className="size-4 animate-spin text-brand" /> {cur.job.status === "en_attente" ? "En file d'attente" : "Rédaction en cours"}
+              <Loader2 className="size-4 animate-spin text-brand" /> {cur.job.status === "en_attente" ? t("En file d'attente") : t("Rédaction en cours")}
             </div>
             <Progress value={cur.job.progress} />
-            <p className="mt-2 text-xs text-muted">{cur.job.message ?? ""} · les documents longs sont lus par groupes de pages.</p>
+            <p className="mt-2 text-xs text-muted">{tb(cur.job.message) || ""} {" "}{t("· les documents longs sont lus par groupes de pages.")}</p>
           </div>
         ) : cur.summary ? (
           <div>
@@ -558,23 +569,23 @@ function Summaries({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
                 className="btn-ghost px-2 py-1 text-xs"
                 onClick={() => navigator.clipboard.writeText(cur.summary!.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
               >
-                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? "Copié" : "Copier"}
+                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} {copied ? t("Copié") : t("Copier")}
               </button>
               <button className="btn-ghost px-2 py-1 text-xs" onClick={() => make(true)}>
-                <RefreshCw className="size-3.5" /> Régénérer
+                <RefreshCw className="size-3.5" /> {" "}{t("Régénérer")}
               </button>
-              <span className="ml-auto">
+              <span className="ms-auto">
                 {fmtDate(cur.summary.created_at)} · {cur.summary.duration_s} s
               </span>
             </div>
           </div>
         ) : (
           <div className="pt-2">
-            {cur.job?.status === "erreur" && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">Échec : {cur.job.message}</p>}
+            {cur.job?.status === "erreur" && <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{t("Échec : {message}", { message: tb(cur.job.message) })}</p>}
             <p className="mb-2 text-sm text-muted">{SUMMARY_HELP[cur.kind] ?? ""}</p>
-            <p className="mb-4 text-sm text-muted">Ce résumé n'a pas encore été rédigé. Il sera produit localement à partir de tout le document, avec les pages sources.</p>
+            <p className="mb-4 text-sm text-muted">{t("Ce résumé n'a pas encore été rédigé. Il sera produit localement à partir de tout le document, avec les pages sources.")}</p>
             <button className="btn-primary" onClick={() => make(false)}>
-              <Sparkles className="size-4" /> Rédiger : {cur.label.toLowerCase()}
+              <Sparkles className="size-4" /> {" "}{t("Rédiger : {label}", { label: cur.label.toLowerCase() })}
             </button>
           </div>
         )}
@@ -585,11 +596,11 @@ function Summaries({ doc, onCite }: { doc: Doc; onCite: (p: number) => void }) {
 
 function Infos({ doc }: { doc: Doc }) {
   const rows: [string, string][] = [
-    ["Nom", doc.name],
-    ["Pages", String(doc.pages)],
-    ["Taille", fmtSize(doc.size)],
-    ["Importé le", fmtDate(doc.created_at)],
-    ["Pages avec texte", doc.text_pages === null ? "Non analysé" : `${doc.text_pages} sur ${doc.pages}`],
+    [t("Nom"), doc.name],
+    [t("Pages"), String(doc.pages)],
+    [t("Taille"), fmtSize(doc.size)],
+    [t("Importé le"), fmtDate(doc.created_at)],
+    [t("Pages avec texte"), doc.text_pages === null ? t("Non analysé") : t("{text_pages} sur {pages}", { text_pages: doc.text_pages, pages: doc.pages })],
   ];
   return (
     <div className="p-4">
@@ -601,9 +612,9 @@ function Infos({ doc }: { doc: Doc }) {
           </div>
         ))}
       </dl>
-      {doc.message && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{doc.message}</p>}
+      {doc.message && <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{tb(doc.message)}</p>}
       <a className="btn-outline mt-5" href={`/api/documents/${doc.id}/file`}>
-        <Download className="size-4" /> Télécharger l'original
+        <Download className="size-4" /> {" "}{t("Télécharger l'original")}
       </a>
     </div>
   );

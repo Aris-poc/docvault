@@ -17,8 +17,8 @@ from fastapi.responses import (FileResponse, JSONResponse, PlainTextResponse, Re
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import (__version__, catalog, llm, model_service, pdf_ops, pdf_text, providers, rag, retrieval, services,
-               summarize)
+from . import (__version__, catalog, langues, llm, model_service, pdf_ops, pdf_text, providers, rag, retrieval,
+               services, summarize)
 from .engine import engine
 from .config import ROOT, settings
 from .db import Database, new_id
@@ -37,6 +37,12 @@ class SummaryReq(BaseModel):
 
 class AskReq(BaseModel):
     question: str
+    langue: str | None = None   # langue de l'interface : celle de la réponse si le modèle la maîtrise
+    mode: str | None = None     # « resume » : bouton « Résume-moi… » de l'interface, quelle que soit la langue
+
+
+class RegenReq(BaseModel):
+    langue: str | None = None
 
 
 class MultiConvReq(BaseModel):
@@ -436,16 +442,17 @@ def create_app(start_workers: bool = True) -> FastAPI:
                 yield item
         return relay()
 
-    def answer_stream(conv: dict, question: str):
+    def answer_stream(conv: dict, question: str, langue: str | None = None, mode: str | None = None):
         llm.chat_started()
         try:
-            yield from _answer_stream(conv, question)
+            yield from _answer_stream(conv, question, langue, mode)
         finally:
             llm.chat_finished()
 
-    def _answer_stream(conv: dict, question: str):
+    def _answer_stream(conv: dict, question: str, langue: str | None = None, mode: str | None = None):
+        lang = langues.answer_lang(langue)
         if conv["doc_id"] is None:
-            yield from _answer_multi(conv, question)
+            yield from _answer_multi(conv, question, langue, mode)
             return
         t0 = time.time()
         doc = db.one("SELECT * FROM documents WHERE id=?", (conv["doc_id"],))
@@ -453,7 +460,9 @@ def create_app(start_workers: bool = True) -> FastAPI:
         history = [{"role": m["role"], "content": m["content"]} for m in messages_of(conv["id"]) if m["content"].strip()]
         if history and history[-1]["role"] == "user":
             history = history[:-1]
-        meta: dict = {"sources": [], "flags": []}
+        meta: dict = {"sources": [], "flags": [], "langue": lang}
+        if langue and langue != lang:
+            meta["langue_demandee"] = langue           # l'IA ne rédige pas assez bien dans cette langue
         text = ""
         try:
             if not doc or not (doc["indexed"] or doc["texte_pret"]):
@@ -461,13 +470,14 @@ def create_app(start_workers: bool = True) -> FastAPI:
                         if doc and doc["status"] in ("en_attente", "indexation")
                         else "Ce document n'est pas encore analysé. Lancez l'analyse ou attendez sa fin.")
                 yield sse("token", {"t": text})
-            elif rag.wants_full_summary(question):
+            elif mode == "resume" or rag.wants_full_summary(question):
                 s = (db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='detaille'", (doc["id"],))
                      or db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='court'", (doc["id"],))
                      or db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='fiche'", (doc["id"],)))
                 if s:
                     text = "Voici le résumé de l'ensemble du document :\n\n" + s["content"]
                     meta["mode"] = "resume"
+                    meta["langue"] = "fr"                    # les résumés sont rédigés en français
                 else:
                     if not queue.pending("summary", doc["id"], '"court"'):
                         queue.submit("summary", {"doc_id": doc["id"], "kind": "court"}, priority=1)
@@ -491,11 +501,12 @@ def create_app(start_workers: bool = True) -> FastAPI:
                 yield sse("sources", meta["sources"])
                 relevant = [h for h in hits if h.similarity >= settings.min_similarity or h.fts_rank is not None]
                 if not relevant:
-                    text = rag.ABSENT + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                    text = (rag.ABSENT + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                            if lang == "fr" else langues.LANGUES[lang][1])
                     meta["absent"] = True
                     yield sse("token", {"t": text})
                 else:
-                    msgs = rag.build_messages(question, relevant, history, doc["name"])
+                    msgs = rag.build_messages(question, relevant, history, doc["name"], lang=lang)
                     raw = ""
                     for piece in llm.chat_stream(msgs, max_tokens=settings.max_answer_tokens):
                         raw += piece
@@ -510,6 +521,10 @@ def create_app(start_workers: bool = True) -> FastAPI:
                              db.all("SELECT page_no, text FROM pages WHERE doc_id=?", (doc["id"],))}
                     g = rag.ground(checked.text, pages)
                     text = g.text
+                    got = langues.check_lang(text, lang)
+                    if got != lang:                      # le modèle a ignoré la consigne de langue
+                        meta["langue"] = got
+                        meta["langue_demandee"] = langue
                     flags = list(checked.flags)
                     if g.corrections:
                         flags.append("citations_corrigees")
@@ -550,14 +565,17 @@ def create_app(start_workers: bool = True) -> FastAPI:
         db.run("UPDATE conversations SET updated_at=? WHERE id=?", (now, conv["id"]))
         return sse("final", {"id": mid, "content": text, "meta": meta})
 
-    def _answer_multi(conv: dict, question: str):
+    def _answer_multi(conv: dict, question: str, langue: str | None = None, mode: str | None = None):
         """Réponse à partir de plusieurs documents : passages de chacun, citations [D1, p. 4] vérifiées."""
         t0 = time.time()
+        lang = langues.answer_lang(langue)
         docs = conv_docs(conv["id"])
         history = [{"role": m["role"], "content": m["content"]} for m in messages_of(conv["id"]) if m["content"].strip()]
         if history and history[-1]["role"] == "user":
             history = history[:-1]
-        meta: dict = {"sources": [], "flags": [], "multi": True}
+        meta: dict = {"sources": [], "flags": [], "multi": True, "langue": lang}
+        if langue and langue != lang:
+            meta["langue_demandee"] = langue
         text = ""
         try:
             ready = [d for d in docs if d["indexed"] or d["texte_pret"]]
@@ -569,7 +587,7 @@ def create_app(start_workers: bool = True) -> FastAPI:
                         "Posez votre question dans un instant." if docs else
                         "Cette conversation n'a plus de document. Ajoutez-en un pour poser une question.")
                 yield sse("token", {"t": text})
-            elif rag.wants_full_summary(question):
+            elif mode == "resume" or rag.wants_full_summary(question):
                 parts, missing = [], []
                 for d in ready:
                     s = (db.one("SELECT content FROM summaries WHERE doc_id=? AND kind='court'", (d["id"],))
@@ -586,6 +604,7 @@ def create_app(start_workers: bool = True) -> FastAPI:
                         ", ".join(f"{d['label']} ({d['name']})" for d in missing) + \
                         ". Il apparaîtra dans l'onglet Résumés de chaque document."
                 meta["mode"] = "resume"
+                meta["langue"] = "fr"                    # les résumés sont rédigés en français
                 yield sse("token", {"t": text})
             else:
                 query = question
@@ -603,11 +622,12 @@ def create_app(start_workers: bool = True) -> FastAPI:
                                     "similarite": round(h.similarity, 3)} for h in hits]
                 yield sse("sources", meta["sources"])
                 if not hits:
-                    text = rag.ABSENT_MULTI + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                    text = (rag.ABSENT_MULTI + " Aucun passage suffisamment proche de la question n'a été trouvé."
+                            if lang == "fr" else langues.LANGUES[lang][2])
                     meta["absent"] = True
                     yield sse("token", {"t": text})
                 else:
-                    msgs = rag.build_messages_multi(question, [(h.doc_id, h) for h in hits], labels, names, history)
+                    msgs = rag.build_messages_multi(question, [(h.doc_id, h) for h in hits], labels, names, history, lang=lang)
                     raw = ""
                     for piece in llm.chat_stream(msgs, max_tokens=settings.max_answer_tokens + 300):
                         raw += piece
@@ -625,6 +645,10 @@ def create_app(start_workers: bool = True) -> FastAPI:
                                                       db.all("SELECT page_no, text FROM pages WHERE doc_id=?", (d["id"],))}
                     g = rag.ground_multi(checked.text, pages_by_label)
                     text = g.text
+                    got = langues.check_lang(text, lang)
+                    if got != lang:
+                        meta["langue"] = got
+                        meta["langue_demandee"] = langue
                     flags = list(checked.flags)
                     if g.corrections:
                         flags.append("citations_corrigees")
@@ -656,11 +680,11 @@ def create_app(start_workers: bool = True) -> FastAPI:
         if conv["title"] == "Nouvelle conversation":
             db.run("UPDATE conversations SET title=? WHERE id=?", (q[:70] + ("…" if len(q) > 70 else ""), cid))
         db.log("question", {"conversation": cid})
-        return StreamingResponse(_detached(answer_stream(conv, q)), media_type="text/event-stream",
+        return StreamingResponse(_detached(answer_stream(conv, q, req.langue, req.mode)), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.post("/api/conversations/{cid}/regenerate")
-    def regenerate(cid: str):
+    def regenerate(cid: str, req: RegenReq | None = None):
         conv = conv_or_404(cid)
         msgs = messages_of(cid)
         if not msgs:
@@ -671,7 +695,7 @@ def create_app(start_workers: bool = True) -> FastAPI:
         last_q = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), None)
         if not last_q:
             raise HTTPException(400, "Aucune question à reprendre.")
-        return StreamingResponse(_detached(answer_stream(conv, last_q)), media_type="text/event-stream",
+        return StreamingResponse(_detached(answer_stream(conv, last_q, req.langue if req else None)), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/conversations/{cid}/export")

@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { shortName, tabVar } from "../lib/tabs";
+import { t } from "../i18n";
 
 const CITE = /\[\s*p(?:age)?\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\]/gi;
 const CITE_DOC = /\[\s*D(\d+)\s*,\s*p\.\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*\]/g;
@@ -42,7 +43,7 @@ export default function Markdown({ text, onCite, docs, onCiteDoc }: Props) {
                   onClick={() => onCiteDoc?.(label, Number(page))}
                   className="doc-cite"
                   style={{ "--tab": tabVar(label) } as CSSProperties}
-                  title={name ? `${name} — page ${pages}` : `${label} (document retiré de la conversation)`}
+                  title={name ? t("{name} — page {pages}", { name, pages }) : t("{label} (document retiré de la conversation)", { label })}
                 >
                   <b>{label}</b>
                   {name ? `${shortName(name, 18)} · p. ${pages}` : `p. ${pages}`}
@@ -56,7 +57,7 @@ export default function Markdown({ text, onCite, docs, onCiteDoc }: Props) {
                   type="button"
                   onClick={() => onCite?.(page)}
                   className="mx-0.5 inline-flex items-center rounded-md bg-brand-soft px-1.5 py-px align-baseline text-[12.5px] font-semibold text-brand-dark hover:bg-brand hover:text-white"
-                  title={`Afficher la page ${page}`}
+                  title={t("Afficher la page {page}", { page })}
                 >
                   {children}
                 </button>

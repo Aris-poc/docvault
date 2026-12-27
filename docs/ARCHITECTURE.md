@@ -5,6 +5,9 @@ de l'utilisateur. Aucun service en ligne n'est appelé ; Internet ne sert qu'à 
 
 ## Vue d'ensemble
 
+La page **Architecture** de l'application présente le même schéma en version animée (composant
+`frontend/src/components/ArchFlow.tsx`) : trois scénarios — import, question, outil PDF — suivis brique par brique.
+
 ```
 Navigateur ── http://127.0.0.1 (cookie de session, même origine) ──┐
                                                                    ▼
@@ -195,3 +198,16 @@ dans les documents les plus pertinents, jusqu'à 10 (5 avec un petit contexte). 
 `<extrait doc="D2" page="4">` ; le modèle cite `[D2, p. 4]`. Les citations sont normalisées (formes variées tolérées),
 vérifiées contre les passages lus, corrigées page par page d'après le texte du bon document, et les nombres absents de
 tous les documents sont signalés.
+
+## Langues (0.8)
+
+Interface : le texte français sert de clé (`t("Mes documents")`), un fichier JSON par langue dans
+`frontend/src/i18n/locales/`, inclus dans l'application. Changer de langue recharge la page ; l'arabe passe la page en
+`dir="rtl"` (classes Tailwind logiques `ms-`, `ps-`, `start-`). Les messages du serveur sont traduits phrase par phrase
+d'après les modèles de `i18n/server.ts`.
+
+IA : l'interface envoie sa langue avec chaque question (`langue`). `backend/docvault/langues.py` décide si l'IA rédige
+dans cette langue (9 langues vérifiées) et ajoute la consigne au message système et en fin de question, avec la phrase
+« information absente » traduite. Après la réponse, une détection simple (écritures, mots fréquents, lettres
+accentuées) vérifie la langue réellement utilisée ; si le modèle a répondu en français, `meta.langue_demandee` le
+signale à l'interface.

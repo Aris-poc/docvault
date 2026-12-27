@@ -1,3 +1,5 @@
+import { localeTag, t } from "./i18n";
+import { tb } from "./i18n/server";
 // Client de l'API locale DocVault. Toutes les requêtes restent sur ce poste (même origine).
 
 export type Doc = {
@@ -45,6 +47,8 @@ export type MessageMeta = {
   fournisseur?: string;
   mode?: string;
   multi?: boolean;
+  langue?: string;
+  langue_demandee?: string;
   citations?: { doc: string; page: number }[];
   documents_cites?: string[];
   documents_en_attente?: string[];
@@ -159,7 +163,7 @@ export class ApiError extends Error {
 
 async function handle<T>(r: Response): Promise<T> {
   if (!r.ok) {
-    let detail = `Erreur ${r.status}`;
+    let detail = t("Erreur {code}", { code: r.status });
     try {
       const j = await r.json();
       detail = typeof j.detail === "string" ? j.detail : detail;
@@ -167,7 +171,7 @@ async function handle<T>(r: Response): Promise<T> {
       /* réponse non JSON */
     }
     if (r.status === 401) window.dispatchEvent(new Event("docvault:unauthorized"));
-    throw new ApiError(r.status, detail);
+    throw new ApiError(r.status, tb(detail));
   }
   return r.json() as Promise<T>;
 }
@@ -204,16 +208,16 @@ export function upload(files: File[], analyze: boolean, onProgress?: (p: number)
     xhr.onload = () => {
       if (xhr.status === 200) resolve(JSON.parse(xhr.responseText).results);
       else {
-        let msg = `Erreur ${xhr.status}`;
+        let msg = t("Erreur {code}", { code: xhr.status });
         try {
           msg = JSON.parse(xhr.responseText).detail ?? msg;
         } catch {
           /* ignore */
         }
-        reject(new ApiError(xhr.status, msg));
+        reject(new ApiError(xhr.status, tb(msg)));
       }
     };
-    xhr.onerror = () => reject(new ApiError(0, "Impossible de joindre DocVault."));
+    xhr.onerror = () => reject(new ApiError(0, t("Impossible de joindre DocVault.")));
     xhr.send(fd);
   });
 }
@@ -256,7 +260,7 @@ export async function stream(url: string, body: unknown, h: StreamHandlers, sign
       if (ev === "sources") h.onSources?.(payload);
       else if (ev === "token") h.onToken?.(payload.t);
       else if (ev === "final") h.onFinal?.({ id: payload.id, role: "assistant", content: payload.content, meta: payload.meta, created_at: Date.now() / 1000 });
-      else if (ev === "error") h.onError?.(payload.detail);
+      else if (ev === "error") h.onError?.(tb(payload.detail));
     }
   }
 }
@@ -265,4 +269,4 @@ export const fmtSize = (n: number) =>
   n < 1024 ? `${n} o` : n < 1024 ** 2 ? `${(n / 1024).toFixed(0)} Ko` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} Mo` : `${(n / 1024 ** 3).toFixed(2)} Go`;
 
 export const fmtDate = (ts: number) =>
-  new Date(ts * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(ts * 1000).toLocaleString(localeTag(), { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });

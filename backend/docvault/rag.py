@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from . import langues
 from .retrieval import Hit
 
 ABSENT = "Cette information n'apparaît pas dans le document."
@@ -48,6 +49,11 @@ _INJECTION = re.compile(
 )
 
 
+def _is_absent(answer: str) -> bool:
+    low = answer.lower()
+    return any(p.lower().rstrip(".。।።") in low for p in langues.absent_phrases())
+
+
 @dataclass
 class Checked:
     text: str
@@ -59,18 +65,18 @@ class Checked:
 
 
 def build_messages(question: str, hits: list[Hit], history: list[dict] | None = None,
-                   doc_name: str = "") -> list[dict]:
+                   doc_name: str = "", lang: str = "fr") -> list[dict]:
     parts = []
     for i, h in enumerate(sorted(hits, key=lambda h: (h.page_no, h.chunk_id)), start=1):
         sec = f' section="{h.section}"' if h.section else ""
         body = h.text.replace("</extrait>", "</ extrait>").replace("</extraits>", "</ extraits>")
         parts.append(f'<extrait n="{i}" page="{h.page_no}"{sec}>\n{body}\n</extrait>')
     context = "\n".join(parts)
-    msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT + langues.instruction(lang)}]
     for m in (history or [])[-4:]:
         msgs.append({"role": m["role"], "content": m["content"][:1500]})
     msgs.append({"role": "user", "content":
-                 f"Document : {doc_name}\n<extraits>\n{context}\n</extraits>\n\nQuestion : {question}"})
+                 f"Document : {doc_name}\n<extraits>\n{context}\n</extraits>\n\nQuestion : {question}" + langues.user_hint(lang)})
     return msgs
 
 
@@ -101,7 +107,7 @@ def check_answer(answer: str, hits: list[Hit]) -> Checked:
         return f"[p. {good[0]}]" if len(good) == 1 else f"[p. {good[0]}-{good[-1]}]"
 
     text = _CITE.sub(repl, answer).replace(" .", ".").strip()
-    absent = ABSENT.lower().rstrip(".") in answer.lower()
+    absent = _is_absent(answer)
     flags = []
     if invalid:
         flags.append("citations_invalides")
@@ -139,6 +145,14 @@ def _numbers(line: str) -> dict[str, str]:
     return out
 
 
+def _found(n: str, texts) -> bool:
+    """Le nombre figure-t-il dans l'un des textes ? « 11,033 » (séparateur anglais des milliers) vaut aussi « 11033 »."""
+    variants = [n]
+    if re.fullmatch(r"\d{1,3}(?:,\d{3})+", n):
+        variants.append(n.replace(",", ""))
+    return any(v in t for v in variants for t in texts)
+
+
 def _words(s: str) -> set[str]:
     return {w for w in _WORD.findall(s.lower()) if w not in _GENERIC}
 
@@ -165,7 +179,7 @@ def ground(text: str, pages: dict[int, str]) -> Grounding:
     out_lines = []
     for line in text.split("\n"):
         nums = _numbers(line)
-        missing_everywhere = [n for n in nums if not any(n in t for t in norm_pages.values())]
+        missing_everywhere = [n for n in nums if not _found(n, norm_pages.values())]
         for n in missing_everywhere:
             if nums[n] not in result.unfound_numbers:
                 result.unfound_numbers.append(nums[n])
@@ -180,7 +194,8 @@ def ground(text: str, pages: dict[int, str]) -> Grounding:
         lw = _words(line)
 
         def has(n: str, p: int) -> bool:   # nombre entier présent (2026 ne correspond pas à « 12026 »)
-            return re.search(rf"(?<!\d){re.escape(n)}(?!\d)", norm_pages.get(p, "")) is not None
+            alts = [n] + ([n.replace(",", "")] if re.fullmatch(r"\d{1,3}(?:,\d{3})+", n) else [])
+            return any(re.search(rf"(?<!\d){re.escape(a)}(?!\d)", norm_pages.get(p, "")) for a in alts)
 
         def best_page(cited: int) -> int | None:
             if checkable:
@@ -242,7 +257,8 @@ def strip_unrequested_interpretation(text: str, question: str) -> tuple[str, boo
 
 SUMMARY_INTENT = re.compile(
     r"\b(r[ée]sum[ée]?[rsz]?|synth[èée]se|synth[ée]tise[rz]?)\b.{0,40}\b(document|pdf|fichier|texte|tout|ensemble)\b"
-    r"|\bde quoi (parle|traite)\b",
+    r"|\bde quoi (parle|traite)\b"
+    r"|\b(summari[sz]e|summary|resum[ea]|resumen|zusammenfass\w*|riassum\w*|riassunto)\b.{0,40}\b(document|documents|documento|documentos|dokument\w*|all|whole|todo|tutt\w*)\b",
     re.IGNORECASE,
 )
 
@@ -301,7 +317,7 @@ def normalize_citations_multi(text: str) -> str:
 
 
 def build_messages_multi(question: str, hits: list[tuple[str, Hit]], labels: dict[str, str],
-                         names: dict[str, str], history: list[dict] | None = None) -> list[dict]:
+                         names: dict[str, str], history: list[dict] | None = None, lang: str = "fr") -> list[dict]:
     """hits : (doc_id, extrait). labels : doc_id -> « D1 ». names : doc_id -> nom du fichier."""
     legend = "\n".join(f"{labels[d]} = {names[d]}" for d in sorted(labels, key=lambda d: int(labels[d][1:])))
     parts = []
@@ -310,11 +326,11 @@ def build_messages_multi(question: str, hits: list[tuple[str, Hit]], labels: dic
         sec = f' section="{h.section}"' if h.section else ""
         body = h.text.replace("</extrait>", "</ extrait>").replace("</extraits>", "</ extraits>")
         parts.append(f'<extrait n="{i}" doc="{labels[d]}" page="{h.page_no}"{sec}>\n{body}\n</extrait>')
-    msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT_MULTI}]
+    msgs: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT_MULTI + langues.instruction(lang, multi=True)}]
     for m in (history or [])[-4:]:
         msgs.append({"role": m["role"], "content": m["content"][:1500]})
     msgs.append({"role": "user", "content":
-                 f"Documents :\n{legend}\n<extraits>\n" + "\n".join(parts) + f"\n</extraits>\n\nQuestion : {question}"})
+                 f"Documents :\n{legend}\n<extraits>\n" + "\n".join(parts) + f"\n</extraits>\n\nQuestion : {question}" + langues.user_hint(lang)})
     return msgs
 
 
@@ -359,7 +375,7 @@ def check_answer_multi(answer: str, allowed: set[tuple[str, int]], all_hits: lis
         invalid.append(f"p. {a} (document non précisé)")
         return ""
     text = _CITE.sub(bare, text).replace(" .", ".").strip()
-    absent = ABSENT_MULTI.lower().rstrip(".") in answer.lower() or ABSENT.lower().rstrip(".") in answer.lower()
+    absent = _is_absent(answer)
     flags = []
     if invalid:
         flags.append("citations_invalides")
@@ -387,7 +403,7 @@ def ground_multi(text: str, pages_by_label: dict[str, dict[int, str]]) -> Ground
             line = _CITE.sub(lambda m: f"[{lab}, p. {m.group(1)}" + (f"-{m.group(2)}]" if m.group(2) else "]"), g.text)
         nums = _numbers(CITE_MULTI.sub(" ", line))
         for n, shown in nums.items():
-            if not any(n in t for t in all_norm) and shown not in result.unfound_numbers:
+            if not _found(n, all_norm) and shown not in result.unfound_numbers:
                 result.unfound_numbers.append(shown)
         out.append(line)
     result.text = "\n".join(out)

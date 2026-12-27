@@ -11,7 +11,10 @@ import Editor from "./pages/Editor";
 import Architecture from "./pages/Architecture";
 import Models from "./pages/Models";
 import Assistant from "./pages/Assistant";
+import LangMenu from "./components/LangMenu";
 import { loadModels } from "./modelsStore";
+import { t } from "./i18n";
+import { tj } from "./i18n/rich";
 
 export type Route = { name: string; id?: string; arg?: string };
 
@@ -26,22 +29,22 @@ export function go(path: string) {
 
 const NAV = [
   {
-    group: "Vos documents",
+    group: t("Vos documents"),
     items: [
-      { name: "accueil", label: "Accueil", icon: HomeIcon },
-      { name: "documents", label: "Mes documents", icon: FileText },
-      { name: "assistant", label: "Croiser des documents", icon: MessagesSquare },
-      { name: "outils", label: "Outils PDF", icon: Wrench },
-      { name: "editeur", label: "Éditeur PDF", icon: SquarePen },
+      { name: "accueil", label: t("Accueil"), icon: HomeIcon },
+      { name: "documents", label: t("Mes documents"), icon: FileText },
+      { name: "assistant", label: t("Croiser des documents"), icon: MessagesSquare },
+      { name: "outils", label: t("Outils PDF"), icon: Wrench },
+      { name: "editeur", label: t("Éditeur PDF"), icon: SquarePen },
     ],
   },
   {
-    group: "Ce poste",
+    group: t("Ce poste"),
     items: [
-      { name: "modeles", label: "Modèles d'IA", icon: Cpu },
-      { name: "historique", label: "Historique", icon: History },
-      { name: "etat", label: "État du système", icon: Activity },
-      { name: "architecture", label: "Architecture", icon: Network },
+      { name: "modeles", label: t("Modèles d'IA"), icon: Cpu },
+      { name: "historique", label: t("Historique"), icon: History },
+      { name: "etat", label: t("État du système"), icon: Activity },
+      { name: "architecture", label: t("Architecture"), icon: Network },
     ],
   },
 ];
@@ -53,8 +56,8 @@ export default function App() {
   }, []);
   useEffect(() => {
     // préchargement : la page Modèles d'IA et le sélecteur du chat s'affichent sans attente
-    const t = setTimeout(() => loadModels().catch(() => undefined), 800);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => loadModels().catch(() => undefined), 800);
+    return () => clearTimeout(timer);
   }, []);
 
   const [route, setRoute] = useState<Route>(parse(window.location.hash));
@@ -81,10 +84,9 @@ export default function App() {
       <div className="grid h-full place-items-center p-6">
         <div className="card max-w-md p-8 text-center">
           <KeyRound className="mx-auto mb-3 size-8 text-brand" />
-          <h1 className="mb-2 text-xl font-bold">Ouvrez DocVault depuis son lien</h1>
+          <h1 className="mb-2 text-xl font-bold">{t("Ouvrez DocVault depuis son lien")}</h1>
           <p className="text-muted">
-            Pour protéger vos documents, DocVault n'accepte que le lien personnel affiché dans la fenêtre où vous l'avez démarré
-            (il commence par <code>http://127.0.0.1</code>). Copiez-le dans la barre d'adresse.
+            {tj("Pour protéger vos documents, DocVault n'accepte que le lien personnel affiché dans la fenêtre où vous l'avez démarré (il commence par {url}). Copiez-le dans la barre d'adresse.", { url: <code>http://127.0.0.1</code> })}
           </p>
         </div>
       </div>
@@ -133,21 +135,21 @@ export default function App() {
   return (
     <div className="flex h-full">
       <aside
-        className={`fixed inset-y-0 left-0 z-30 flex w-60 flex-col bg-ink text-white transition-transform lg:static lg:translate-x-0 ${
-          menu ? "translate-x-0" : "-translate-x-full"
+        className={`fixed inset-y-0 start-0 z-30 flex w-60 flex-col bg-ink text-white transition-transform lg:static lg:translate-x-0 lg:rtl:translate-x-0 ${
+          menu ? "translate-x-0" : "-translate-x-full rtl:translate-x-full"
         }`}
       >
         <div className="flex items-center gap-3 px-5 pb-6 pt-6">
           <img src="/favicon.svg" alt="" className="size-9" />
           <div>
-            <div className="text-[18px] font-bold leading-none tracking-tight">DocVault</div>
-            <div className="mt-1 text-[11.5px] text-white/55">IA documentaire sur ce poste</div>
+            <div className="text-[18px] font-bold leading-none tracking-tight">{t("DocVault")}</div>
+            <div className="mt-1 text-[11.5px] text-white/55">{t("IA documentaire sur ce poste")}</div>
           </div>
-          <button className="ml-auto p-1 lg:hidden" onClick={() => setMenu(false)} aria-label="Fermer le menu">
+          <button className="ms-auto p-1 lg:hidden" onClick={() => setMenu(false)} aria-label={t("Fermer le menu")}>
             <X className="size-5" />
           </button>
         </div>
-        <nav className="flex flex-col gap-5 px-3" aria-label="Navigation principale">
+        <nav className="flex flex-col gap-5 px-3" aria-label={t("Navigation principale")}>
           {NAV.map((g) => (
             <div key={g.group}>
               <div className="px-3 pb-1.5 text-[11.5px] font-semibold text-white/40">{g.group}</div>
@@ -164,7 +166,7 @@ export default function App() {
                         on ? "bg-white/10 text-white" : "text-white/68 hover:bg-white/5 hover:text-white"
                       }`}
                     >
-                      {on && <span className="absolute inset-y-1.5 -left-3 w-1 rounded-r bg-[#4fd1c0]" aria-hidden />}
+                      {on && <span className="absolute inset-y-1.5 -start-3 w-1 rounded-e bg-[#4fd1c0]" aria-hidden />}
                       <n.icon className={`size-[17px] ${on ? "text-[#4fd1c0]" : ""}`} />
                       {n.label}
                     </a>
@@ -174,21 +176,23 @@ export default function App() {
             </div>
           ))}
         </nav>
-        <div className="mx-3 mb-4 mt-auto rounded-xl bg-white/5 px-3.5 py-3 text-[11.5px] leading-snug text-white/55">
+        <div className="mt-auto" />
+        <LangMenu />
+        <div className="mx-3 mb-4 rounded-xl bg-white/5 px-3.5 py-3 text-[11.5px] leading-snug text-white/55">
           <div className="mb-1 flex items-center gap-1.5 font-semibold text-white/80">
-            <span className="size-1.5 rounded-full bg-[#4fd1c0]" aria-hidden /> Hors ligne par conception
+            <span className="size-1.5 rounded-full bg-[#4fd1c0]" aria-hidden /> {" "}{t("Hors ligne par conception")}
           </div>
-          Vos documents, questions et réponses restent sur ce poste. Internet ne sert qu'à télécharger un modèle, à votre demande.
-          <div className="mt-2 text-white/35" title="Version installée">DocVault {version}</div>
+          {t("Vos documents, questions et réponses restent sur ce poste. Internet ne sert qu'à télécharger un modèle, à votre demande.")}
+          <div className="mt-2 text-white/35" title={t("Version installée")}>{t("DocVault {version}", { version })}</div>
         </div>
       </aside>
       {menu && <div className="fixed inset-0 z-20 bg-black/40 lg:hidden" onClick={() => setMenu(false)} />}
       <main className="min-w-0 flex-1 overflow-y-auto">
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-white px-4 py-3 lg:hidden">
-          <button onClick={() => setMenu(true)} aria-label="Ouvrir le menu">
+          <button onClick={() => setMenu(true)} aria-label={t("Ouvrir le menu")}>
             <Menu className="size-6" />
           </button>
-          <span className="font-bold">DocVault</span>
+          <span className="font-bold">{t("DocVault")}</span>
         </div>
         {page}
       </main>

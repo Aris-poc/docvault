@@ -64,6 +64,16 @@ Ouvrez **Croiser des documents** dans le menu, ou cochez plusieurs documents dan
 - Exemple : PV d'assemblée, devis et contrat d'assurance d'un appartement : « Quels travaux sont prévus et quels
   montants sont indiqués ? ».
 
+### Changer de langue
+
+Cliquez sur la langue en bas du menu (par exemple « Français ») et choisissez-en une autre : la page se recharge dans
+la nouvelle langue ; rien n'est perdu. Un point orange signale une traduction à relire, un pourcentage une traduction
+partielle (le reste s'affiche en français).
+
+L'IA répond dans la langue choisie pour l'anglais, l'espagnol, le portugais, l'allemand, l'italien, l'arabe, le
+chinois, le hindi et le kiswahili. Pour les autres langues, ou si le modèle n'a pas suivi la consigne, la réponse est
+en français et un encadré l'indique. Les résumés sont rédigés en français.
+
 ## 3. Résumés
 
 Onglet **Résumés** d'un document :
@@ -156,4 +166,4 @@ modèles dans LM Studio. Tout autre serveur local compatible avec l'API OpenAI s
 - **Historique** : résultats des outils (téléchargeables) et journal d'activité. Le journal ne contient ni le texte de vos
   questions ni aucun mot de passe.
 - **État du système** : modèle utilisé, carte graphique, part du modèle chargée sur la carte, tâches en cours, espace occupé.
-- **Architecture** : comment DocVault fonctionne et pourquoi.
+- **Architecture** : comment DocVault fonctionne et pourquoi, avec un schéma animé à suivre étape par étape (importer un document, poser une question, utiliser un outil PDF).

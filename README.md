@@ -64,6 +64,13 @@ La page **Architecture** de l'application explique aussi le fonctionnement et af
 
 Minimum conseillé : 16 Go de mémoire vive et un SSD. Une carte graphique accélère nettement les réponses.
 
+## Langues
+
+L'interface est disponible en 18 langues, dont 9 africaines (kiswahili, haoussa, yoruba, amharique, zoulou, bambara,
+wolof, songhay, lingala). Plusieurs traductions sont à relire par des locuteurs, et le songhay est partiel : voir
+[docs/TRADUCTIONS.md](docs/TRADUCTIONS.md) pour les corriger. L'IA répond dans la langue choisie pour l'anglais,
+l'espagnol, le portugais, l'allemand, l'italien, l'arabe, le chinois, le hindi et le kiswahili ; sinon en français.
+
 ## Limites à connaître
 
 - Un petit modèle peut se tromper sur un chiffre ou une page. DocVault le signale le plus souvent, mais **vérifiez toujours les pages citées**.
@@ -74,6 +81,8 @@ Minimum conseillé : 16 Go de mémoire vive et un SSD. Une carte graphique accé
 - Sans carte graphique, l'indexation complète d'un très gros document est longue (environ 1 s par fragment sur un
   processeur modeste, soit plusieurs heures pour 4 000 pages) ; le document reste interrogeable pendant ce temps.
 - PDF → Word reprend le texte et la structure, pas la mise en page exacte.
+- Les résumés et fiches sont rédigés en français ; la page technique Architecture n'est traduite qu'en anglais.
+- Ministral 3 3B suit mal la consigne de langue : préférez Gemma 4 pour des réponses dans une autre langue que le français.
 - L'outil « Masquer » couvre une zone en blanc ; le texte d'origine reste dans le fichier : ce n'est pas une anonymisation.
 
 ## Feuille de route

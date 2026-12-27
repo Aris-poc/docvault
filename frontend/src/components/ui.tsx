@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import type { Doc } from "../api";
+import { t } from "../i18n";
 
 export function StatusBadge({ doc }: { doc: Doc }) {
   const map: Record<Doc["status"], [string, string]> = {
-    fichier: ["Non analysé", "bg-gray-100 text-gray-700"],
-    en_attente: ["En attente", "bg-amber-50 text-amber-800"],
+    fichier: [t("Non analysé"), "bg-gray-100 text-gray-700"],
+    en_attente: [t("En attente"), "bg-amber-50 text-amber-800"],
     indexation: doc.texte_pret
-      ? [`Interrogeable · index ${Math.round(doc.progress * 100)} %`, "bg-sky-50 text-sky-800"]
-      : [`Analyse ${Math.round(doc.progress * 100)} %`, "bg-amber-50 text-amber-800"],
-    pret: ["Prêt", "bg-emerald-50 text-emerald-800"],
-    erreur: ["Erreur", "bg-red-50 text-red-800"],
+      ? [t("Interrogeable · index {v} %", { v: Math.round(doc.progress * 100) }), "bg-sky-50 text-sky-800"]
+      : [t("Analyse {v} %", { v: Math.round(doc.progress * 100) }), "bg-amber-50 text-amber-800"],
+    pret: [t("Prêt"), "bg-emerald-50 text-emerald-800"],
+    erreur: [t("Erreur"), "bg-red-50 text-red-800"],
   };
   const [label, cls] = map[doc.status];
   return <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>;
@@ -52,7 +53,7 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
  * affichée dans la boîte.
  */
 export function ConfirmDialog({
-  open, title, children, confirmLabel = "Supprimer", onConfirm, onCancel,
+  open, title, children, confirmLabel = t("Supprimer"), onConfirm, onCancel,
 }: {
   open: boolean;
   title: string;
@@ -91,7 +92,7 @@ export function ConfirmDialog({
         <div className="mb-5 text-sm text-muted">{children}</div>
         {error && <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         <div className="flex justify-end gap-2">
-          <button className="btn-outline" onClick={onCancel} disabled={busy}>Annuler</button>
+          <button className="btn-outline" onClick={onCancel} disabled={busy}>{t("Annuler")}</button>
           <button ref={confirmRef} className="btn-primary" onClick={run} disabled={busy}>
             {busy && <Loader2 className="size-4 animate-spin" />} {confirmLabel}
           </button>

@@ -1,6 +1,6 @@
-# Plan de tests et résultats (version 0.7)
+# Plan de tests et résultats (version 0.8)
 
-## 1. Tests automatiques — `uv run pytest` (66 tests)
+## 1. Tests automatiques — `uv run pytest` (69 tests)
 
 | Fichier | Ce qui est vérifié |
 |---|---|
@@ -9,6 +9,7 @@
 | `tests/test_tools.py` | Compression (photo : poids divisé par plus de 2, texte intact) ; mot de passe, mauvais mot de passe refusé, déverrouillage, restrictions ; métadonnées écrites puis effacées ; filigrane sur les pages choisies ; signature visuelle visible ; **signature électronique validée cryptographiquement** ; éditeur : position exacte des éléments, **y compris sur une page pivotée**, texte accentué et « € », 4 types d'annotations, numéros de page, en-tête, recadrage ; **OCR** d'un scan ; Word et HTML → PDF ; images ↔ PDF ; PDF → Excel (nombres convertis), CSV, Word (titres, tableau), PowerPoint (notes), texte ; extraction d'images |
 | `tests/test_api.py` | Accès refusé sans lien (401), lien invalide, autre nom de domaine, autre origine (403) ; import, doublon, fichier invalide ; indexation et fiche automatiques ; question en flux SSE avec citation contrôlée ; suppression en cascade (passages et index plein texte compris) ; outils via la file de tâches ; **aucun mot de passe en base ni dans l'historique** ; import puis déverrouillage d'un PDF protégé ; conversion par dépôt de fichiers ; refus d'un format interdit ; éditeur via l'API ; **analyse IA d'un PDF scanné grâce à l'OCR** ; **réponse vide du modèle traitée comme une erreur** ; **analyse relançable après une panne du moteur d'IA** |
 | `tests/test_multi.py` | Conversation sur deux documents : passages et citations de chacun, citation d'un document inexistant retirée, montant calculé signalé ; liste et export (noms des fichiers) ; étiquettes stables après retrait et ajout ; refus d'une liste vide ou d'un document inconnu ; suppression des documents (conversation conservée puis supprimée) ; résumé de chaque document ; normalisation, rattachement et correction des citations |
+| `tests/test_i18n.py` | Fichiers de langue : 17 langues présentes, variables `{…}` conservées dans chaque traduction, anglais couvrant toute l'interface, langues complètes sans texte manquant ; règles de langue de l'IA (langues rédigées, repli en français, consigne ajoutée), « absent » reconnu en anglais et en arabe, détection d'une réponse restée en français, séparateur anglais des milliers ; question en espagnol (consigne transmise) puis en wolof (réponse française signalée) |
 | `tests/test_setup_unix.py` | Aide à `setup.sh` : choix de l'archive llama.cpp (CUDA, Vulkan, processeur, Mac) en sautant une release sans binaires ; archive introuvable ; extraction des paquets `.deb` de LibreOffice sans `dpkg` (liens hors du dossier ignorés) ; écriture de la raison de l'absence de LibreOffice dans `config.json` |
 | `tests/test_models.py` | Estimation de compatibilité selon le matériel (processeur 8 Go, carte de 4 Go, Mac 32 Go) et modèle recommandé ; catalogue complet (empreintes, licences) ; page Modèles (fournisseurs, installés, catalogue) ; **changement Ollama → serveur compatible OpenAI dans la même conversation, historique conservé**, modèle noté par réponse, choix conservé pour le démarrage suivant ; refus d'une adresse non locale, d'un modèle absent, d'un fournisseur éteint ; téléchargement Ollama et suppression ; **téléchargement intégré avec reprise** (`Range`), empreinte vérifiée, fichier corrompu rejeté ; suppression d'un modèle (pas du modèle actif) ; **génération abandonnée qui rend le modèle** |
 | `tests/test_parallel.py` | Un petit document prêt pendant qu'un gros s'indexe ; gros document interrogeable avant la fin de son index ; suppression de documents en cours d'analyse (tâches annulées, file libérée) ; fiche d'un long document limitée à 8 lectures, lecture complète pour le détaillé ; priorité d'un résumé demandé ; mise en pause d'une tâche longue au profit d'une urgente ; reprise après fermeture ; question du chat qui interrompt un résumé |
@@ -131,6 +132,36 @@ Installation de test Linux, Gemma 4 E2B sur processeur à 2 cœurs, trois docume
 Parcours dans Chrome : sélection de deux documents puis « Interroger ensemble », onglets D1/D2, citations cliquables
 (11) ouvrant la bonne page, ajout d'un document (D4) puis retrait, nouvelle conversation créée à la première question,
 réponse en direct, affichage mobile (390 px) ; aucune erreur JavaScript.
+
+## 6 ter. Langues, essais réels (version 0.8)
+
+Même question sur le devis (« montant TTC et acompte »), consigne de langue envoyée, installation de test sur processeur :
+
+| Langue demandée | Gemma 4 E2B | Ministral 3 3B |
+|---|---|---|
+| Anglais | réponse correcte en anglais | en anglais avec la consigne en fin de question, mais calcule un acompte (signalé : nombre absent du document) |
+| Espagnol, portugais, allemand, italien | correctes dans la langue | espagnol : reste en français |
+| Arabe, chinois, hindi | correctes dans la langue | arabe, chinois : dans la langue |
+| Kiswahili | correcte, vocabulaire simple | reste en français |
+| Haoussa | compréhensible, approximative | réponse mêlée, fausse mention « absent » |
+| Yoruba, zoulou, amharique | formulations incorrectes ou mélange de langues | reste en français |
+| Bambara, wolof, songhay, lingala | répond en français (ou quelques mots de lingala) | reste en français |
+
+Décision : l'IA rédige dans les 9 langues de la première ligne à la cinquième ; pour les autres, réponse en français
+annoncée. Un contrôle après chaque réponse détecte un modèle qui a ignoré la consigne et l'indique. Vérifié dans
+l'interface : question en espagnol → réponse en espagnol ; interface en wolof → réponse en français avec l'encadré
+« Tontu ci tubaab… ».
+
+Parcours de l'interface en anglais, arabe, kiswahili, bambara, chinois et songhay sur 6 pages : aucun texte français
+restant (sauf en songhay, partiel, comme prévu), arabe de droite à gauche avec le menu à droite, aucune erreur
+JavaScript.
+
+## 6 quater. Schéma animé et survol des outils (version 0.8.1)
+
+Vérifié dans Chrome : le schéma avance seul quand il est visible ; onglets de scénario, étape suivante et pause
+fonctionnent ; avec « réduire les animations », aucune avance automatique et pas de bouton lecture ; à 390 px de large
+le schéma défile vers l'échange en cours ; au survol d'une carte de la page Outils, elle se soulève (translation de
+3 px) et l'icône se colore. Aucune erreur JavaScript.
 
 ## 7. Interface (Chrome, 1440 × 900)
 

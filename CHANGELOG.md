@@ -1,5 +1,47 @@
 # Historique des versions
 
+## 0.8.2 — 27 décembre 2026
+
+- **Journal d'installation horodaté** (Windows, Linux, macOS) : la date de lancement en tête, l'heure devant chaque
+  ligne, la durée de chaque étape à sa fin (« Étape 5/8 terminée après 2 min 14 s », ou « interrompue » en cas
+  d'erreur) et un récapitulatif final : heure de début, durée et nom de chaque étape, durée totale. Le récapitulatif
+  s'affiche aussi quand l'installation échoue, pour voir où elle s'est arrêtée.
+- Page Architecture : les titres des briques ne débordent plus (« Recherche sémantique ») ; un texte trop long
+  rétrécit automatiquement pour tenir dans sa brique, y compris dans les autres langues.
+
+## 0.8.1 — 27 décembre 2026
+
+- **Page Architecture animée** : la vue d'ensemble devient un schéma interactif des briques (interface, API, file de
+  tâches, modèle de langage, recherche sémantique, OCR, conversions, outils PDF, base SQLite, dossier data). Trois
+  scénarios à suivre étape par étape : importer un document, poser une question, utiliser un outil PDF. Un point
+  lumineux parcourt chaque échange et une légende explique ce qui se passe.
+- Lecture automatique quand le schéma est visible (pause hors de l'écran), boutons étape précédente / lecture-pause /
+  étape suivante / recommencer. Sur téléphone, le schéma défile tout seul vers l'échange en cours.
+- Si le système demande de réduire les animations, rien ne bouge seul : on avance avec les boutons.
+- **Page Outils** : effet au survol (et au clavier) sur chaque carte — elle se soulève, l'icône se colore et une flèche
+  apparaît. Les outils indisponibles restent sans effet.
+- Le schéma est traduit en anglais ; les autres langues l'affichent en français pour l'instant.
+
+## 0.8.0 — 25 décembre 2026
+
+- **Interface en 18 langues**, au choix dans le menu (bouton de langue en bas à gauche) : français, anglais, espagnol,
+  portugais, allemand, italien, arabe, chinois simplifié, hindi, et **9 langues africaines** : kiswahili, haoussa,
+  yoruba, amharique, zoulou, bambara, wolof, songhay (koyraboro senni), lingala. Le choix est mémorisé.
+- Les langues traduites sans relecture par un locuteur sont signalées « à relire » (point orange) ; le songhay n'est
+  que partiellement traduit, ce que le sélecteur indique (pourcentage). Les fichiers de traduction sont de simples
+  fichiers texte, faciles à corriger : voir docs/TRADUCTIONS.md.
+- Arabe affiché de droite à gauche (menu, mise en page, onglets) ; dates et nombres au format de la langue.
+- Messages du serveur (progression des analyses, erreurs) traduits dans l'interface.
+- **Réponses de l'IA dans la langue choisie** quand le modèle la maîtrise : anglais, espagnol, portugais, allemand,
+  italien, arabe, chinois, hindi, kiswahili (vérifié avec Gemma 4 E2B). Pour les autres langues, et quand un modèle
+  ignore la consigne (constaté avec Ministral 3 3B), la réponse reste en français et un encadré le dit.
+- Les citations, la vérification des pages et le contrôle des chiffres fonctionnent quelle que soit la langue
+  (séparateur des milliers à l'anglaise « 11,033 » reconnu) ; « information absente » reconnue dans chaque langue.
+- Le bouton « Résume-moi… » fonctionne dans toutes les langues de l'interface (les résumés restent rédigés en
+  français pour l'instant, ce qui est indiqué).
+- Tests : 69 tests automatiques (3 nouveaux : fichiers de langue, règles de langue, question dans une autre langue) ;
+  essais réels avec les deux modèles installés ; parcours de l'interface en 6 langues dont l'arabe.
+
 ## 0.7.0 — 25 décembre 2026
 
 - **Questions sur plusieurs documents à la fois** (lot 2). Nouvelle page **Croiser des documents** : choisissez jusqu'à
